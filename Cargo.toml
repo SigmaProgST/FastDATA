@@ -1,0 +1,3 @@
+[workspace]
+members = ["orm_core", "orm_macros"]
+resolver = "3"
