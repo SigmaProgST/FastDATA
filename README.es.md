@@ -1,6 +1,6 @@
 # FastDATA
 ### Version 0.1.0
-#### SPANISH VERSION
+[English](README.md) | **Español**
 generar migraciones a SQLite a partir de structs in Rust, inspirado en el principio de diseño de Django 🐍.
 
 ## Principio de diseño 📐
