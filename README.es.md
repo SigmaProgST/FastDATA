@@ -1,5 +1,5 @@
 # FastDATA
-### Versión 0.1.0
+### Versión 0.1.1
 [English](README.md) | **Español**
 Genera migraciones a SQLite a partir de structs en Rust, inspirado en los principios de diseño de Django 🐍.
 
@@ -35,13 +35,13 @@ fn main() -> orm_core::Result<()> {
 }
 ```
 * Crea, elimina o modifica las tablas definidas con `#[derive(Model)]`.
+* Consulta, inserta y actualiza datos
 * Agrega, modifica o elimina columnas en esas tablas.
 * Detecta cambios y genera el archivo `.sql` correspondiente.
 * Guarda los cambios de cada migración en una carpeta `snapshots` dentro de tu proyecto.
 * Aplica las migraciones pendientes.
 
 ## Qué NO hace ❌
-* Consultar, insertar o actualizar datos.
 * Preservar datos al renombrar: renombrar una tabla o columna se trata como eliminarla y crear una nueva.
 * Soportar llaves foráneas, índices personalizados o triggers.
 * Conservar cambios manuales hechos en la base de datos cuando se reconstruye una tabla.
