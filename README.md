@@ -1,6 +1,5 @@
 # FastDATA
 ### Version 0.1.1
-### Version 0.1.1
 **English** | [Español](README.es.md)
 
 Generate SQLite migrations from Rust structs and work with your data through a small, typed ORM inspired by Django's design principles 🐍.
@@ -43,8 +42,6 @@ The following code belongs in your application's `src/main.rs`:
 ```rust
 use fastdata::prelude::*;
 
-#[derive(Debug, Model)]
-struct User {
 #[derive(Debug, Model)]
 struct User {
     #[pk]
