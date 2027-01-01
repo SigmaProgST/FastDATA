@@ -1,5 +1,5 @@
 [workspace]
-members = ["fastdata", "fastdata_macros"]
+members = ["fastdata", "fastdata_macros", "fastdata_cli"]
 resolver = "3"
 
 [package]

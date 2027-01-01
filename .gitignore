@@ -30,3 +30,6 @@ pruebas/
 snapshots/
 migrations/
 demo.rs
+.vscode/
+database/
+fastdata.toml

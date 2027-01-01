@@ -34,6 +34,8 @@ macro_rules! from_int {
     )*};
 }
 from_int!(i8, i16, i32, i64, u8, u16, u32);
+impl FromValue for u64 { fn from_value(value:Value)->Result<Self> { match value { Value::Int(v)=>Ok(u64::try_from(v)?), Value::UInt(v)=>Ok(v), other=>Err(mismatch("u64",&other)) } } }
+impl FromValue for usize { fn from_value(value:Value)->Result<Self> { match value { Value::Int(v)=>Ok(usize::try_from(v)?), Value::UInt(v)=>Ok(usize::try_from(v)?), other=>Err(mismatch("usize",&other)) } } }
 
 macro_rules! from_variant {
     ($($t:ty => $pattern:pat => $out:expr),*) => {$(

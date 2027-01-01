@@ -21,7 +21,16 @@ impl Database {
     /// let _ = db;
     /// ```
     pub fn open(path: impl AsRef<Path>) -> Result<Self> {
+        // Checked before opening, so no database file is created without it.
+        crate::Config::require()?;
         Self::configure(Connection::open(path)?)
+    }
+
+    /// Opens the database configured in `fastdata.toml`.
+    pub fn connect() -> Result<Self> {
+        let config = crate::Config::load()?;
+        if let Some(parent) = config.path_database.parent() { if !parent.as_os_str().is_empty() { std::fs::create_dir_all(parent)?; } }
+        Self::open(config.path_database)
     }
 
     /// Generates migration files for the supplied model schemas.
@@ -52,6 +61,7 @@ impl Database {
     /// let _ = db;
     /// ```
     pub fn open_in_memory() -> Result<Self> {
+        crate::Config::require()?;
         Self::configure(Connection::open_in_memory()?)
     }
 
@@ -122,6 +132,12 @@ impl Database {
         self.transaction(|tx| tx.insert::<M>(values))
     }
 
+    /// Inserts a row and returns it as stored, including its generated key.
+    pub fn insert_returning<'v, M: Model>(&mut self, values: impl IntoValues<'v>) -> Result<M> {
+        let values = &values.into_values()[..];
+        self.transaction(|tx| tx.insert_returning::<M>(values))
+    }
+
     /// Updates rows matching `filter` for model `M` within its own transaction.
     /// - `values`: Column-name and value pairs to update.
     /// - `filter`: Condition selecting which rows to modify.
@@ -189,6 +205,13 @@ impl Tx<'_> {
         let values = &values.into_values()[..];
         self.execute(dml::insert(&M::schema(), values)?)?;
         Ok(self.0.last_insert_rowid())
+    }
+
+    /// Inserts a row inside this transaction and returns it as stored.
+    pub fn insert_returning<'v, M: Model>(&self, values: impl IntoValues<'v>) -> Result<M> {
+        let rowid = self.insert::<M>(values)?;
+        let row = self.fetch(dql::select_rowid(&M::schema(), rowid))?.into_iter().next();
+        M::from_row(row.ok_or("no se encontró la fila insertada")?)
     }
 
     /// Updates rows matching `filter` for model `M` inside this transaction.

@@ -73,6 +73,14 @@ dependencies = [
 ]
 
 [[package]]
+name = "fastdata_cli"
+version = "0.1.0"
+dependencies = [
+ "fastdata",
+ "serde_json",
+]
+
+[[package]]
 name = "fastdata_macros"
 version = "0.1.0"
 dependencies = [

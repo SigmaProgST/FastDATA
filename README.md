@@ -2,46 +2,94 @@
 ### Version 0.1.1
 **English** | [Español](README.es.md)
 
-Generate SQLite migrations from Rust structs and work with your data through a small, typed ORM inspired by Django's design principles 🐍.
+FastDATA is a lightweight Rust ORM for SQLite. Define tables as Rust `struct`s with `#[derive(Model)]`, then insert, query, update and delete records through a typed API and composable filters—without writing SQL for common operations.
 
-## Design principle 📐
+## Contents
 
-Practicality and safety when writing and maintaining Rust code to model, migrate and query SQLite databases 🛢️.
+- [Requirements](#requirements)
+- [Install the CLI](#install-the-cli)
+- [Quick start](#quick-start)
+- [Configuration: `fastdata.toml`](#configuration-fastdatatoml)
+- [Models and data types](#models-and-data-types)
+- [Queries and operators](#queries-and-operators)
+- [CRUD](#crud)
+- [Migrations](#migrations)
+- [CLI commands](#cli-commands)
+- [Low-level API and transactions](#low-level-api-and-transactions)
+- [Recommended project layout](#recommended-project-layout)
+- [Limitations and cautions](#limitations-and-cautions)
 
-<img width="2000" height="2000" alt="fastdata_logo" src="https://github.com/user-attachments/assets/b09c3704-d393-4455-bf37-1b08bfdaf5b9" />
+## Requirements
 
-## What it does ✅
+- Rust **1.85 or later** (the workspace uses Rust edition 2024).
+- Cargo, installed with Rust.
+- A C compiler supported by your platform. `rusqlite` is built with its `bundled` feature, which includes SQLite.
+- Read/write access to the project directory and the configured database path.
 
-* Defines tables in Rust with `#[derive(Model)]`.
-* Detects schema changes and generates the corresponding `.sql` and `.json` files.
-* Stores migration snapshots in the `snapshots/` folder of the application.
-* Applies pending migrations to a SQLite database.
-* Inserts, reads, updates and deletes data through model handles.
-* Converts query results into typed Rust structs or returns raw values.
-* Groups operations into atomic transactions and cascades: all changes are committed together or rolled back.
-* Accepts column values as tuples, arrays, vectors, `HashMap`s or `BTreeMap`s. A `fields!` macro is not required.
+FastDATA uses SQLite; `driver = "sqlite"` is currently the only supported driver.
 
-## Requirements 🧰
+## Install the CLI
 
-* Rust 1.85 or newer.
-* A C compiler (SQLite is built with the project through `rusqlite`'s `bundled` feature).
+Clone or download this repository. From the repository root (the directory containing `Cargo.toml` and `fastdata_cli/`), install the executable:
 
-## Installation 📦
+```bash
+cargo install --path ./fastdata_cli
+```
 
-Add FastDATA to your `Cargo.toml`:
+Verify it is available:
+
+```bash
+fastdata help
+```
+
+To run it without a global installation, use Cargo from the repository root:
+
+```bash
+cargo run -p fastdata_cli -- help
+cargo run -p fastdata_cli -- init
+```
+
+> Run `fastdata ...` commands from **your application root**, not the FastDATA repository, except when installing or building the CLI.
+
+### Add the library to an application
+
+Add the library dependency to your application's `Cargo.toml`. Adjust the path to the actual location of the repository:
 
 ```toml
 [dependencies]
-fastdata = { git = "https://github.com/SigmaProgST/FastDATA", tag = "v0.1.1" }
+fastdata = { path = "../FastDATA/fastdata" }
 ```
 
-## Quick start 🚀
+The CLI and library are separate components: installing the CLI does not automatically add the library dependency to your application.
 
-The following code belongs in your application's `src/main.rs`:
+## Quick start
+
+### 1. Create a Rust application
+
+```bash
+cargo new shop
+cd shop
+```
+
+Add the `fastdata` dependency to `Cargo.toml` as shown above.
+
+### 2. Initialize FastDATA
+
+```bash
+fastdata init
+```
+
+This creates `fastdata.toml` in the current working directory. **It overwrites an existing file**; back up your configuration before running `init` again in an already configured project.
+
+### 3. Define a model
+
+In `src/main.rs`:
 
 ```rust
 use fastdata::prelude::*;
 
+#[derive(Debug, Model)]
+struct User {
 #[derive(Debug, Model)]
 struct User {
     #[pk]
@@ -50,249 +98,445 @@ struct User {
     #[unique]
     email: String,
     name: String,
+    role: Option<String>,
     age: i32,
     active: bool,
+    phone: Option<String>,
 }
 
 fn main() -> fastdata::Result<()> {
-    // Pass model types directly. You do not need models![User].
-    make_migrations!(User)?;
-
-    let mut db = Database::open("app.db")?;
-    migrate!(db)?;
-
-    let mut users = db.model::<User>();
-    let ana_id = users.create((
-        ("email", "ana@example.com"),
-        ("name", "Ana"),
-        ("age", 30),
-        ("active", true),
-    ))?;
-
-    let ana = users.filter(("id", ana_id)).first_typed()?;
-    println!("{ana:?}");
     Ok(())
 }
 ```
 
-For several models, pass their types to the same macro:
+`#[derive(Model)]` implements the mapping and generates field query methods. `#[table_name]` is optional; without it, the table name is the struct name in lowercase.
 
-```rust
-make_migrations!(User, Post, Comment)?;
+### 4. Check model discovery
+
+```bash
+fastdata models
 ```
 
-To choose a project directory explicitly:
+The CLI parses the `.rs` files listed in `[models].paths`; it does not compile the project to discover models. If a model is missing, check the configured paths and the discovery limitations in [Configuration](#configuration-fastdatatoml).
 
-```rust
-make_migrations!(in "./my_app"; User, Post)?;
-db.migrate("./my_app")?;
+### 5. Generate and apply the first migration
+
+```bash
+fastdata migrate make
+fastdata migrate up
 ```
 
-The macro delegates schema preparation to `Database::make_migrations`; it collects each model's schema internally. `models!` remains available as a compatibility helper, but is not needed for the normal workflow.
+`make` creates SQL and a snapshot for the schema change. `up` applies pending migrations to the configured database.
 
-## CRUD examples 🧩
+### 6. Insert and query data
 
-These examples assume `users` is a table handle created with `db.model::<User>()`.
-
-### Insert: tuple, list or dictionary
+Add this to `main`:
 
 ```rust
-use std::collections::{BTreeMap, HashMap};
-use fastdata::Value;
+fn main() -> fastdata::Result<()> {
+    let user = User::insert((
+        ("email", "ana@example.com"),
+        ("name", "Ana"),
+        ("age", 28_i32),
+        ("active", true),
+    ))?;
 
-// A tuple of named values. Each value can have a different Rust type.
-let ana = users.create((
-    ("email", "ana@example.com"),
-    ("name", "Ana"),
-    ("age", 30),
-    ("active", true),
-))?;
+    println!("Created: {user:?}");
 
-// A Vec can contain mixed types by converting them to Value.
-let values = vec![
-    ("email", Value::from("luis@example.com")),
-    ("name", Value::from("Luis")),
-    ("age", Value::from(19)),
-    ("active", Value::from(true)),
-];
-let luis = users.create(values)?;
+    let active_adults = User::active(true)
+        .AND(User::age__gte(18))
+        .order_by_asc("name")
+        .all()?;
 
-// HashMap with borrowed string keys.
-let values = HashMap::from([
-    ("email", Value::from("maria@example.com")),
-    ("name", Value::from("María")),
-    ("age", Value::from(27)),
-    ("active", Value::from(true)),
-]);
-let maria = users.create(values)?;
-
-// HashMap with owned String keys can be passed by reference.
-let values = HashMap::from([
-    (String::from("email"), Value::from("eva@example.com")),
-    (String::from("name"), Value::from("Eva")),
-    (String::from("age"), Value::from(22)),
-    (String::from("active"), Value::from(true)),
-]);
-let eva = users.create(&values)?;
-
-// BTreeMap is supported too.
-let values = BTreeMap::from([
-    ("email", Value::from("noe@example.com")),
-    ("name", Value::from("Noé")),
-    ("age", Value::from(28)),
-    ("active", Value::from(true)),
-]);
-let noe = users.create(values)?;
+    for user in active_adults {
+        println!("{}", user.name);
+    }
+    Ok(())
+}
 ```
 
-For a collection containing different value types, use `Value::from(...)` as in the list and dictionary examples. Arrays and vectors whose values all share one Rust type can be passed without explicitly converting them to `Value`.
+Run the application with `cargo run` from the `shop` directory.
 
-### Save a model instance
+## Configuration: `fastdata.toml`
 
-`save` inserts when the auto-increment key is `0`, and updates when the primary key already exists:
+The file is loaded from the current working directory. `fastdata init` creates this template:
+
+```toml
+[database]
+path_database = "./database/app.db"
+driver = "sqlite"
+
+[project]
+language = "es"
+
+[models]
+paths = ["src"]
+```
+
+| Key | Required | Description |
+|---|---:|---|
+| `[database].path_database` | No | SQLite path. Defaults to `./database/app.db`; relative to the working directory. |
+| `[database].driver` | No | Must be `sqlite`, the only supported driver. |
+| `[project].language` | No | Reserved metadata; currently does not change behavior. |
+| `[models].paths` | No | List of `.rs` files and/or directories scanned by the CLI. Defaults to `src`. |
+
+Multiple model paths are supported:
+
+```toml
+[models]
+paths = ["src/models", "src/audit.rs"]
+```
+
+Directories are scanned recursively. To use a different configuration file, set `FASTDATA_CONFIG` to its path:
+
+```bash
+# Linux/macOS
+FASTDATA_CONFIG=./config/fastdata.toml fastdata config
+
+# PowerShell
+$env:FASTDATA_CONFIG = ".\config\fastdata.toml"
+fastdata config
+```
+
+The configuration file must exist for `config`, `models`, migrations and database operations through the library. Run `fastdata init` first.
+
+## Models and data types
+
+### Supported attributes
 
 ```rust
-let mut ana = User {
-    id: 0,
+#[derive(Debug, Default, Model)]
+#[table_name = "products"]
+struct Product {
+    #[pk]
+    #[autoincrement]
+    id: i64,
+    #[unique]
+    sku: String,
+    name: String,
+    price: f64,
+    stock: u32,
+    image: Option<Vec<u8>>,
+}
+```
+
+| Attribute | Effect / rule |
+|---|---|
+| `#[derive(Model)]` | Implements `fastdata::Model` and generates the model's associated methods. |
+| `#[table_name = "..."]` | Sets the SQL table name. Defaults to the struct name in lowercase. |
+| `#[pk]` | Marks the primary key. Only one is supported per model; composite keys are not supported. It cannot be `Option<T>`. |
+| `#[unique]` | Adds a uniqueness constraint to the column. |
+| `#[autoincrement]` | Generates an integer; requires `#[pk]` and an integer type. |
+
+### Field types
+
+| Rust type | FastDATA column type |
+|---|---|
+| `i8`, `i16`, `i32`, `i64`, `u8`, `u16`, `u32`, `u64`, `usize` | `Int` |
+| `String` | `Text` |
+| `bool` | `Bool` |
+| `f32`, `f64` | `Float` |
+| `Vec<u8>` | `Blob` |
+| `fastdata::Value` (or imported `Value`) | `Any` |
+| `Option<T>` for any supported type above | Nullable column of the inner type |
+
+`Option<T>` fields may be `None`, stored as SQL `NULL`. Non-optional fields are required on insert, except omitted autoincrement fields that SQLite generates.
+
+Do not use these field names because they conflict with generated methods: `all`, `create`, `insert`, `delete`, `query`, `order_by_asc`, `order_by_desc`, `limit`, `schema`, `to_values`, `from_row`.
+
+## Queries and operators
+
+FastDATA provides two query levels:
+
+1. **Typed fluent API**: methods generated from field names (`User::age__gte(18)`). This is the most convenient option for common queries.
+2. **`Q` expressions**: useful for reusable or dynamic filters (`Q::gte("age", 18)`).
+
+A query is built first and executed when you call `.all()`, `.first()`, `.update()` or `.delete()`.
+
+### Available comparisons
+
+For a field named `age`:
+
+| Method | Meaning |
+|---|---|
+| `User::age(value)` / `age__eq(value)` | Equal. `age(value)` is the shortcut. |
+| `age__ne(value)` | Not equal. |
+| `age__gt(value)`, `age__gte(value)` | Greater / greater than or equal. |
+| `age__lt(value)`, `age__lte(value)` | Less / less than or equal. |
+| `age__between(min, max)` | Inclusive range. |
+| `age__is_in(iter)` / `age__not_in(iter)` | Is / is not in a collection. |
+| `age__is_null()` / `age__is_not_null()` | Is `NULL` / is not `NULL`. |
+| `name__contains(text)` | Contains text; `%` and `_` are treated literally. |
+| `name__like(pattern)` | SQL `LIKE` pattern; `%` and `_` are wildcards. |
+
+`contains` and `like` use SQLite's `LIKE` comparison. They do not promise Unicode normalization or accent removal.
+
+### AND / OR and nesting
+
+Chain conditions fluently. Combinations are grouped from left to right; nest a query to express explicit precedence:
+
+```rust
+// active AND age >= 18
+let adults = User::active(true)
+    .AND(User::age__gte(18))
+    .all()?;
+
+// active AND (adult OR admin)
+let allowed = User::active(true)
+    .AND(
+        User::age__gte(18)
+            .OR(User::role("admin"))
+    )
+    .all()?;
+
+// (active OR admin) AND age >= 18
+let other = User::active(true)
+    .OR(User::role("admin"))
+    .AND(User::age__gte(18))
+    .all()?;
+```
+
+The last expression means `(active OR admin) AND age >= 18`, not `active OR (admin AND age >= 18)`. `AND` and `OR` accept another query for the same model or a `Q`/`Filter` expression. Do not nest queries that already have `order_by` or `limit` inside `AND`/`OR`; the engine rejects this to avoid silently losing those modifiers.
+
+### `Q` API for dynamic filters
+
+```rust
+use fastdata::prelude::*;
+
+let condition = Q::eq("active", true)
+    .AND(
+        Q::gte("age", 18)
+            .OR(Q::eq("role", "admin"))
+    );
+
+let users = User::query(condition)
+    .order_by_asc("name")
+    .limit(50)
+    .all()?;
+```
+
+Filter expressions can also be combined with `.and(...)` / `.or(...)` or with the `&` / `|` operators on `Filter`.
+
+### Optional filters
+
+```rust
+let min_age: Option<i32> = Some(18);
+let role: Option<&str> = None;
+
+let mut query = User::active(true);
+if let Some(age) = min_age {
+    query = query.AND(User::age__gte(age));
+}
+if let Some(role) = role {
+    query = query.AND(User::role(role));
+}
+let result = query.all()?;
+```
+
+### Ordering, limits and reads
+
+```rust
+let sorted = User::order_by_asc("name").all()?;
+let newest = User::order_by_desc("id").limit(20).all()?;
+let first = User::email("ana@example.com").first()?; // Result<Option<User>>
+let all = User::all()?;                              // Result<Vec<User>>
+```
+
+`first()` limits the query to one row and, if no order was specified, uses the primary key ascending when one exists. Column names passed to `order_by_*` are validated against the schema.
+
+## CRUD
+
+The examples below assume the `User` model above and belong inside a function returning `fastdata::Result<()>`.
+
+### Create
+
+With a complete struct:
+
+```rust
+let created = User::create(User {
     email: "ana@example.com".into(),
     name: "Ana".into(),
-    age: 30,
+    age: 28,
     active: true,
-};
-let ana_id = users.save(&ana)?;
-
-ana.age = 31;
-users.save(&ana)?;
+    ..Default::default()
+})?;
 ```
 
-### Query
+With field/value pairs (tuples or `set!`):
 
 ```rust
-// All rows, decoded into User structs.
-let everyone: Vec<User> = users.all_typed()?;
+let created = User::insert(set! {
+    "email" => "luis@example.com",
+    "name" => "Luis",
+    "age" => 17_i32,
+    "active" => true,
+})?;
 
-// Raw rows, decoded as Vec<Value>.
-let raw_rows = users.all()?;
-
-// Equality and comparisons.
-let ana = users.filter(Filter::eq("id", ana_id)).first_typed()?;
-let adults = users.filter(Filter::gt("age", 17)).all_typed()?;
-let minors = users.filter(Filter::lt("age", 18)).all_typed()?;
-
-// Combine conditions with AND / OR.
-let active_adults = users
-    .filter(Filter::gt("age", 17).and(Filter::eq("active", true)))
-    .all_typed()?;
+// A tuple of pairs is also accepted:
+let another = User::insert((("email", "eva@example.com"), ("name", "Eva"), ("age", 22_i32), ("active", true)))?;
 ```
 
-`first()` and `first_typed()` return at most one matching row, ordered by primary key.
+Both forms return the stored record (`User`), including its generated key. Omitted optional fields are stored as `NULL`; all other required fields must be supplied.
+
+### Read
+
+```rust
+let users = User::all()?;
+let one = User::id(1_i64).first()?;
+let team = User::role__is_in(["admin", "editor"]).all()?;
+let no_phone = User::phone__is_null().all()?;
+let names = User::name__contains("an").order_by_asc("name").limit(25).all()?;
+```
 
 ### Update
 
 ```rust
-// A tuple of column/value pairs.
-users.filter(("id", ana_id)).update((("age", 32), ("name", "Ana D.")))?;
+// One record
+let changed = User::id(created.id)
+    .update(set! { "name" => "Ana María", "age" => 29_i32 })?;
 
-// A vector of values.
-users.filter(("id", ana_id)).update(vec![("age", 33)])?;
+// Every matching record; returns the number of changed rows
+let disabled = User::age__lt(18)
+    .update(set! { "active" => false })?;
 
-// A dictionary of values.
-let patch = HashMap::from([("age", Value::from(34))]);
-users.filter(("id", ana_id)).update(patch)?;
+// Set and clear a nullable field
+User::id(created.id).update(set! { "phone" => "3001234567" })?;
+User::id(created.id).update(set! { "phone" => None::<String> })?;
 ```
 
 ### Delete
 
 ```rust
-users.filter(("id", ana_id)).delete()?;
+let deleted = User::id(created.id).delete()?;
+let inactive_deleted = User::active(false).delete()?;
 ```
 
-## Transactions and cascades 🔒
+`update` and `delete` return the number of affected rows. They affect **every matching row** and do not accept `.order_by_*()` or `.limit()`. Check the filter before running a bulk write.
 
-A transaction commits all its operations together. If any operation returns an error, the transaction is rolled back:
+## Migrations
+
+FastDATA maintains two directories in the project root:
+
+- `migrations/`: numbered SQL files, such as `0001.sql`.
+- `snapshots/`: JSON schema-change operations associated with each migration.
+
+Typical workflow:
+
+```bash
+# After creating or changing a #[derive(Model)] struct
+fastdata models        # inspect discovered schema
+fastdata migrate make  # generate a migration if the schema changed
+# Review the SQL and back up the database before proceeding
+fastdata migrate up    # apply pending migrations
+```
+
+If there are no changes, `migrate make` reports that the schema is unchanged and creates no migration. Do not edit snapshots manually.
+
+### Changes that need care
+
+| Model change | Consideration |
+|---|---|
+| Add a nullable (`Option<T>`) column | Usually can be added to an existing table. Always review the generated SQL. |
+| Add a required column to a table that already has rows | SQLite may reject the migration if there is no compatible default. Consider adding it as `Option<T>` and populating values in a later step. |
+| Remove a column | The migration removes that column and its data. |
+| Remove a model from the discovered set | May generate `DROP TABLE`; that table's data is lost. |
+| Rename a field/table | Do not assume it will be recognized as a rename; inspect the SQL. A rename interpreted as drop/create can lose data. |
+
+Back up `database/app.db` (or the configured database path) before applying destructive changes. The CLI warns about `Drop` and `DropColumn` operations detected in a newly generated migration.
+
+## CLI commands
+
+Run all commands from the project directory containing `fastdata.toml`, except when installing/building the CLI.
+
+| Command | Purpose | Needs config |
+|---|---|---:|
+| `fastdata help` | Prints brief help. | No |
+| `fastdata init` | Creates/replaces `fastdata.toml` with defaults. | No |
+| `fastdata config` | Loads and prints driver, database path, language and model paths. | Yes |
+| `fastdata models` | Discovers models and prints table/column names. | Yes |
+| `fastdata migrate make` | Discovers models and generates SQL/snapshot when the schema changed. | Yes |
+| `fastdata migrate up` | Applies pending migrations. | Yes |
+| `fastdata migrate` | Alias for `fastdata migrate up`. | Yes |
+
+Example:
+
+```bash
+cd /path/to/shop
+fastdata init
+fastdata config
+fastdata models
+fastdata migrate make
+fastdata migrate up
+```
+
+Errors are printed to stderr and the process exits with a non-zero status. CLI messages are currently mostly in Spanish.
+
+## Low-level API and transactions
+
+For cases where you need explicit connection control, the library exposes `Database`, `Filter`/`Q` and `Objects`:
 
 ```rust
+use fastdata::{Database, Filter, Model};
+
+let mut db = Database::connect()?;
+let rows = db.select::<User>(Filter::eq("active", true))?;
+let id = db.insert::<User>((("email", "db@example.com"), ("name", "DB"), ("age", 20_i32), ("active", true)))?;
+let changed = db.update::<User>((("active", false),), Filter::eq("id", id))?;
+let removed = db.delete::<User>(Filter::eq("id", id))?;
+```
+
+The `Database` API uses low-level filters and rows (`Vec<Value>`/`Row`) for operations such as `select`. For typed models, use the model's static methods or `db.model::<User>()` (`Objects`):
+
+```rust
+let mut users = db.model::<User>();
+let typed: Vec<User> = users.all_typed()?;
+let first: Option<User> = users.filter(Filter::eq("active", true)).first_typed()?;
+```
+
+Explicit transaction:
+
+```rust
+let mut db = Database::connect()?;
 db.transaction(|tx| {
-    let mut users = tx.model::<User>();
-    let eva = users.create((("email", "eva@example.com"), ("name", "Eva"), ("age", 22), ("active", true)))?;
-    users.filter(("id", eva)).update(("age", 23))?;
-    users.filter(("id", ana_id)).delete()?;
+    tx.insert::<User>((("email", "tx@example.com"), ("name", "Tx"), ("age", 30_i32), ("active", true)))?;
     Ok(())
 })?;
 ```
 
-A cascade queues operations for one or more models and executes them in a single transaction:
+If the closure returns `Err`, the transaction is rolled back. Note: generated static model methods (`User::insert`, query-based `User::update`, etc.) open their own connection and do not run inside an existing `Database` transaction. Use `tx`/`Database` methods to keep operations in the same transaction.
 
-```rust
-db.cascade([
-    Query::insert::<User>((("email", "sara@example.com"), ("name", "Sara"), ("age", 40), ("active", true))),
-    Query::update::<User>(("age", 41), Filter::eq("name", "Sara")),
-    Query::delete::<User>(Filter::lt("age", 18)),
-    Query::select::<User>(Filter::eq("active", true)),
-])?;
+## Recommended project layout
+
+```text
+shop/
+├── Cargo.toml
+├── Cargo.lock
+├── fastdata.toml
+├── migrations/
+│   ├── 0001.sql
+│   └── ...
+├── snapshots/
+│   ├── 0001.json
+│   └── ...
+├── database/
+│   └── app.db          # local data; usually ignored by Git
+└── src/
+    ├── main.rs
+    └── models/
+        └── user.rs     # when paths = ["src"]
 ```
 
-## Model attributes and supported types 🧱
+Commit `Cargo.toml`, `Cargo.lock`, `fastdata.toml`, `migrations/` and `snapshots/`. Usually add `database/` to `.gitignore` so local data is not committed. Keep migrations and snapshots in Git so other environments can reproduce the schema.
 
-| Attribute | Effect |
-|---|---|
-| `#[table_name = "..."]` | Overrides the table name. |
-| `#[pk]` | Marks the primary key (one per model). |
-| `#[unique]` | Adds a unique constraint. |
-| `#[autoincrement]` | Requires `#[pk]` and an integer column. |
+## Limitations and cautions
 
-| Rust field type | SQLite type |
-|---|---|
-| `i8`, `i16`, `i32`, `i64`, `u8`, `u16`, `u32` | `INTEGER` |
-| `bool` | `INTEGER` |
-| `f32`, `f64` | `REAL` |
-| `String` | `TEXT` |
-| `Vec<u8>` | `BLOB` |
-| `Value` | `ANY` |
-| `Option<T>` | Allows `NULL` for a supported `T`. |
+- SQLite only; no ORM relationships, automatic foreign keys or custom indexes exposed through model attributes.
+- No `offset` pagination or dedicated count method in the fluent API.
+- Bulk `update` and `delete` do not accept ordering or limits.
+- Static model queries open a connection per operation; they do not automatically participate in an existing `Database` transaction.
+- CLI discovery parses Rust source code, not compiled output. It does not detect models generated by other macros and does not treat `#[cfg(test)]` blocks as application models.
+- Always review generated migrations, especially when columns or tables are removed or changed.
 
-## What it does NOT do ❌
-
-* Preserve data automatically when renaming a table or column. A rename is currently interpreted as dropping the old object and creating a new one.
-* Support foreign-key relationships, custom indexes or triggers.
-* Preserve manual schema changes when a table is rebuilt by a migration.
-* Provide `order_by`, arbitrary `limit` or a large set of SQL operators yet.
-
-## Roadmap 🎯
-
-### Short term
-
-* Default column values.
-* Explicit renames without data loss.
-* Foreign keys, indexes and triggers.
-* CLI commands for `makemigrations` and `migrate`.
-
-### Mid term
-
-* `order_by`, `limit` and additional filters.
-* Model relationships.
-* Inspection of existing database schemas.
-
-### Long term
-
-* CLI tools for web application administration and integration with external APIs.
-
-## Demo and development 🛠️
-
-The standalone demo is `demo.rs` at the repository root, outside both library crates (`fastdata/` and `fastdata_macros/`). It demonstrates model creation, file-backed SQLite connections, migrations, tuple/list/dictionary inputs, typed and raw queries, updates, transactions and cascades.
-
-Run it from the repository root:
-
-```bash
-cargo run --bin demo
-```
-
-Run the test suite:
-
-```bash
-cargo test --workspace
-```
-
-## License 📄
+## License
 
 See [LICENSE](LICENSE).

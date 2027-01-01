@@ -15,16 +15,14 @@ use crate::{comparator::diff, Column, Table};
 /// assert!(plan(&old, &new).is_empty());
 /// ```
 pub fn plan(old: &[Table], new: &[Table]) -> Vec<String> {
-    let mut out = Vec::new();
-    for t in new {
-        match old.iter().find(|p| p.name == t.name) {
-            None => out.push(ddl::create(t, &t.name)),
-            Some(prev) => out.extend(change(prev, t)),
+    let mut out=Vec::new(); let mut renamed_old=Vec::new(); let mut renamed_new=Vec::new();
+    for (oi,o) in old.iter().enumerate().filter(|(_,o)| !new.iter().any(|n|n.name==o.name)) {
+        if let Some((ni,n))=new.iter().enumerate().find(|(ni,n)| !old.iter().any(|o|o.name==n.name) && !renamed_new.contains(ni) && o.columns==n.columns) {
+            out.push(ddl::rename_table(&o.name,&n.name)); renamed_old.push(oi); renamed_new.push(ni);
         }
     }
-    for t in old.iter().filter(|t| !new.iter().any(|n| n.name == t.name)) {
-        out.push(ddl::drop_table(&t.name));
-    }
+    for (i,t) in new.iter().enumerate() { if renamed_new.contains(&i) { continue; } match old.iter().find(|p|p.name==t.name) { None=>out.push(ddl::create(t,&t.name)),Some(prev)=>out.extend(change(prev,t)) } }
+    for (i,t) in old.iter().enumerate() { if !renamed_old.contains(&i) && !new.iter().any(|n|n.name==t.name) { out.push(ddl::drop_table(&t.name)); } }
     out
 }
 

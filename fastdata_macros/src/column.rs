@@ -49,7 +49,8 @@ fn map_column(field: &Field) -> syn::Result<ColumnSpec> {
     };
     Ok(ColumnSpec {
         ident: field.ident.clone().unwrap(),
-        name: field.ident.as_ref().unwrap().to_string(),
+        // `r#type` is stored as the column `type`.
+        name: syn::ext::IdentExt::unraw(field.ident.as_ref().unwrap()).to_string(),
         kind: map_type(inner)?,
         is_pk: has("pk"),
         is_nullable,
@@ -71,7 +72,7 @@ fn map_type(ty: &Type) -> syn::Result<Kind> {
     if let Type::Path(p) = ty {
         if let Some(ident) = p.path.get_ident() {
             match ident.to_string().as_str() {
-                "i8" | "i16" | "i32" | "i64" | "u8" | "u16" | "u32" => return Ok(Kind::Int),
+                "i8" | "i16" | "i32" | "i64" | "u8" | "u16" | "u32" | "u64" | "usize" => return Ok(Kind::Int),
                 "String" => return Ok(Kind::Text),
                 "bool" => return Ok(Kind::Bool),
                 "f32" | "f64" => return Ok(Kind::Float),

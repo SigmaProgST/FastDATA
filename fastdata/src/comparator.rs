@@ -5,6 +5,7 @@ use serde::{Deserialize, Serialize};
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub enum SchemaOperation {
     Create(Table),
+    RenameTable { from: String, to: String },
     Drop(String),
     AddColumn { table: String, column: Column },
     DropColumn { table: String, column_name: String },
@@ -29,6 +30,7 @@ impl SchemaOperation {
     pub fn apply(self, schema: &mut Vec<Table>) {
         match self {
             Self::Create(t) => schema.push(t),
+            Self::RenameTable { from, to } => { if let Some(t)=schema.iter_mut().find(|t|t.name==from) { t.name=to; } },
             Self::Drop(name) => schema.retain(|t| t.name != name),
             Self::AddColumn { table, column } => {
                 if let Some(t) = schema.iter_mut().find(|t| t.name == table) {
@@ -69,22 +71,18 @@ impl SchemaOperation {
 /// assert!(ops.is_empty());
 /// ```
 pub fn diff(old: &[Table], new: &[Table]) -> Vec<SchemaOperation> {
-    let mut ops = Vec::new();
-
-    for table in new {
-        let Some(prev) = find_table(old, &table.name) else {
-            ops.push(SchemaOperation::Create(table.clone()));
-            continue;
-        };
-        ops.extend(diff_columns(prev, table));
-    }
-
-    for table in old {
-        if find_table(new, &table.name).is_none() {
-            ops.push(SchemaOperation::Drop(table.name.clone()));
+    let mut ops=Vec::new();
+    let mut renamed_old=Vec::new(); let mut renamed_new=Vec::new();
+    for (oi,o) in old.iter().enumerate().filter(|(_,o)| !new.iter().any(|n|n.name==o.name)) {
+        if let Some((ni,n))=new.iter().enumerate().find(|(ni,n)| !old.iter().any(|o|o.name==n.name) && !renamed_new.contains(ni) && o.columns==n.columns) {
+            ops.push(SchemaOperation::RenameTable { from:o.name.clone(), to:n.name.clone() }); renamed_old.push(oi); renamed_new.push(ni);
         }
     }
-
+    for (i,t) in new.iter().enumerate() {
+        if renamed_new.contains(&i) { continue; }
+        match find_table(old,&t.name) { Some(prev)=>ops.extend(diff_columns(prev,t)), None=>ops.push(SchemaOperation::Create(t.clone())) }
+    }
+    for (i,t) in old.iter().enumerate() { if !renamed_old.contains(&i) && find_table(new,&t.name).is_none() { ops.push(SchemaOperation::Drop(t.name.clone())); } }
     ops
 }
 
@@ -140,4 +138,16 @@ fn diff_columns(old: &Table, new: &Table) -> Vec<SchemaOperation> {
     }
 
     ops
+}
+#[cfg(test)]
+mod rename_tests {
+    use super::*;
+    #[test]
+    fn detects_table_rename_when_columns_match() {
+        let col=Column { name:"id".into(), col_type:crate::ColumnType::Int, is_pk:true, is_nullable:false, is_unique:false, autoincrement:true };
+        let old=Table { name:"old_users".into(), columns:vec![col.clone()] };
+        let new=Table { name:"users".into(), columns:vec![col] };
+        let ops=diff(&[old],&[new]);
+        assert!(matches!(&ops[0],SchemaOperation::RenameTable{from,to} if from=="old_users" && to=="users"));
+    }
 }

@@ -24,6 +24,15 @@ pub fn select(table: &Table, filter: &Filter) -> Result<Statement> {
     })
 }
 
+/// Builds a `SELECT` of the row SQLite just inserted.
+pub(crate) fn select_rowid(table: &Table, rowid: i64) -> Statement {
+    let cols = table.columns.iter().map(|c| quote(&c.name)).collect::<Vec<_>>().join(", ");
+    Statement {
+        sql: format!("SELECT {cols} FROM {} WHERE _rowid_ = ?", quote(&table.name)),
+        params: vec![crate::Value::Int(rowid)],
+    }
+}
+
 /// Builds a `SELECT` limited to the first row by primary key.
 /// - `table`: Target schema; `filter`: `WHERE` condition.
 /// - Returns: The parameterized statement.

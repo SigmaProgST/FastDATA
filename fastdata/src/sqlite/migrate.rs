@@ -75,6 +75,7 @@ macro_rules! migrate {
 /// let _created = make_migrations(&models, ".");
 /// ```
 pub fn make_migrations(models: &[Table], project: impl AsRef<Path>) -> Result<Option<String>> {
+    crate::Config::require()?;
     let migrations = project.as_ref().join("migrations");
     let snapshots = project.as_ref().join("snapshots");
     fs::create_dir_all(&migrations)?;
@@ -89,8 +90,13 @@ pub fn make_migrations(models: &[Table], project: impl AsRef<Path>) -> Result<Op
     if ops.is_empty() { return Ok(None); }
 
     let file = migrations.join(format!("{}.sql", files::format_version(count + 1)?));
-    fs::write(&file, plan(&old, models).join("\n") + "\n")?;
-    snapshot::save(&snapshots, count + 1, &ops)?;
+    let snapshot_file = snapshots.join(format!("{}.json", files::format_version(count + 1)?));
+    let temp_sql = migrations.join(format!(".{}.sql.tmp", files::format_version(count + 1)?));
+    let temp_json = snapshots.join(format!(".{}.json.tmp", files::format_version(count + 1)?));
+    fs::write(&temp_sql, plan(&old, models).join("\n") + "\n")?;
+    fs::write(&temp_json, serde_json::to_vec_pretty(&ops)?)?;
+    fs::rename(&temp_sql, &file)?;
+    if let Err(error)=fs::rename(&temp_json,&snapshot_file) { let _=fs::remove_file(&file); let _=fs::remove_file(&temp_json); return Err(error.into()); }
     Ok(Some(file.display().to_string()))
 }
 
@@ -107,6 +113,7 @@ pub fn make_migrations(models: &[Table], project: impl AsRef<Path>) -> Result<Op
 /// let _applied = migrate(&mut conn, ".");
 /// ```
 pub fn migrate(conn: &mut Connection, project: impl AsRef<Path>) -> Result<Vec<String>> {
+    crate::Config::require()?;
     conn.execute_batch("CREATE TABLE IF NOT EXISTS _migrations (name TEXT PRIMARY KEY)")?;
     let mut applied = Vec::new();
     let migrations = project.as_ref().join("migrations");

@@ -1,5 +1,8 @@
 pub mod ast;
+pub mod config;
 pub mod comparator;
+pub mod discover;
+pub use discover::discover_models;
 mod files;
 mod from_value;
 mod macros;
@@ -10,13 +13,15 @@ mod value;
 mod values;
 pub mod prelude;
 pub use values::IntoValues;
+pub use config::Config;
 
 pub use from_value::{FromValue, RowReader};
 pub use model::Model;
-pub use sqlite::cascade::{CascadeError, Query, QueryCascade, QueryResult};
 pub use sqlite::db::{Database, Tx};
-pub use sqlite::query::{Objects, QuerySet, Source};
+pub use sqlite::query::{Objects, Source};
 pub use sqlite::{db, migrate, Filter};
+pub use sqlite::filter::{Q, IntoFilters};
+pub use sqlite::query::{Condition, Query};
 pub use value::{Row, Value};
 
 pub use ast::*;
@@ -40,4 +45,15 @@ pub use fastdata_macros::Model; // el derive y el trait comparten nombre
 #[macro_export]
 macro_rules! models {
     ($($m:ty),* $(,)?) => { vec![$(<$m as $crate::Model>::schema()),*] };
+}
+
+/// No longer needed: the CLI now reads the models from the `[models]` paths.
+#[deprecated(note = "el CLI detecta los modelos automáticamente")]
+/// Exports model schemas as the CLI's intermediate `fastdata.schema.json` file.
+pub fn export_schema(models: &[Table], project: impl AsRef<std::path::Path>) -> Result<()> {
+    Config::require()?;
+    let project=project.as_ref(); std::fs::create_dir_all(project)?;
+    let tmp=project.join(".fastdata.schema.json.tmp");
+    std::fs::write(&tmp,serde_json::to_vec_pretty(models)?)?;
+    std::fs::rename(tmp,project.join("fastdata.schema.json"))?; Ok(())
 }

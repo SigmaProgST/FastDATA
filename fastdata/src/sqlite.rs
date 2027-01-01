@@ -2,7 +2,6 @@
 pub mod ddl;
 pub mod dml;
 pub mod dql;
-pub mod cascade;
 pub mod db;
 pub mod filter;
 pub mod migrate;
