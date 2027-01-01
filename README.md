@@ -1,5 +1,5 @@
 # FastDATA
-### Version 0.1.1
+### Version 0.1.2
 **English** | [Español](README.es.md)
 
 FastDATA is a lightweight Rust ORM for SQLite. Define tables as Rust `struct`s with `#[derive(Model)]`, then insert, query, update and delete records through a typed API and composable filters—without writing SQL for common operations.
