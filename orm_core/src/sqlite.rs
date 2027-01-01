@@ -1,58 +1,42 @@
-//! Dialecto SQLite (3.37+, tablas STRICT).
-use crate::{ast::{Column, ColumnType, Table}, comparator::diff};
+//! SQLite dialect (3.37+, `STRICT` tables).
+pub mod ddl;
+pub mod dml;
+pub mod dql;
+pub mod cascade;
+pub mod db;
+pub mod filter;
+pub mod migrate;
+mod plan;
+pub mod query;
+mod value;
 
-fn column_def(c: &Column) -> String {
-    let ty = match c.col_type {
-        ColumnType::Int | ColumnType::Bool => "INTEGER",
-        ColumnType::Text => "TEXT",
-        ColumnType::Float => "REAL",
-    };
-    let mut s = format!("\"{}\" {ty}", c.name);
-    if !c.is_nullable { s += " NOT NULL"; }
-    if c.is_pk { s += " PRIMARY KEY"; } else if c.is_unique { s += " UNIQUE"; }
-    if c.autoincrement { s += " AUTOINCREMENT"; }
-    s
+pub use filter::Filter;
+pub use plan::plan;
+
+/// Wraps a SQLite identifier in double quotes with internal quotes escaped.
+/// - `ident`: Raw table or column identifier to quote.
+/// - Returns: `String` (double-quoted identifier, e.g. `"my""col"`).
+/// - Panics/Errors: None.
+pub(crate) fn quote(ident: &str) -> String {
+    format!("\"{}\"", ident.replace('"', "\"\""))
 }
 
-fn create(t: &Table, name: &str) -> String {
-    let cols = t.columns.iter().map(column_def).collect::<Vec<_>>();
-    format!("CREATE TABLE \"{name}\" (\n    {}\n) STRICT;", cols.join(",\n    "))
+/// Represents a SQL statement alongside its bound parameters so values are never interpolated into SQL text.
+#[derive(Debug, PartialEq)]
+pub struct Statement {
+    pub sql: String,
+    pub params: Vec<crate::Value>,
 }
 
-pub fn plan(old: &[Table], new: &[Table]) -> Vec<String> {
-    let mut out = Vec::new();
-    for t in new {
-        let Some(prev) = old.iter().find(|p| p.name == t.name) else {
-            out.push(create(t, &t.name));
-            continue;
-        };
-        if diff(std::slice::from_ref(prev), std::slice::from_ref(t)).is_empty() { continue; }
-        let name = &t.name;
-        let added: Vec<&Column> = t.columns.iter()
-            .filter(|c| !prev.columns.iter().any(|p| p.name == c.name))
-            .collect();
-        let untouched = prev.columns.iter().all(|p| t.columns.contains(p));
-        if untouched && added.iter().all(|c| c.is_nullable && !c.is_unique && !c.is_pk) {
-            for c in added {
-                out.push(format!("ALTER TABLE \"{name}\" ADD COLUMN {};", column_def(c)));
-            }
-            continue;
-        }
-        let tmp = format!("__new_{name}");
-        let common: Vec<String> = t.columns.iter()
-            .filter(|c| prev.columns.iter().any(|p| p.name == c.name))
-            .map(|c| format!("\"{}\"", c.name))
-            .collect();
-        out.push(create(t, &tmp));
-        if !common.is_empty() {
-            let cols = common.join(", ");
-            out.push(format!("INSERT INTO \"{tmp}\" ({cols}) SELECT {cols} FROM \"{name}\";"));
-        }
-        out.push(format!("DROP TABLE \"{name}\";"));
-        out.push(format!("ALTER TABLE \"{tmp}\" RENAME TO \"{name}\";"));
+/// Validates that a column name exists in `table` and returns its quoted identifier.
+/// - `table`: Model table schema to check against.
+/// - `name`: Column name to validate and quote.
+/// - Returns: `crate::Result<String>` (quoted column identifier if declared in `table`).
+/// - Panics/Errors: Returns `Err` if `name` is not declared in `table.columns`.
+pub(crate) fn column(table: &crate::Table, name: &str) -> crate::Result<String> {
+    if table.columns.iter().any(|c| c.name == name) {
+        Ok(quote(name))
+    } else {
+        Err(format!("la columna '{name}' no existe en '{}'", table.name).into())
     }
-    for t in old.iter().filter(|t| !new.iter().any(|n| n.name == t.name)) {
-        out.push(format!("DROP TABLE \"{}\";", t.name));
-    }
-    out
 }

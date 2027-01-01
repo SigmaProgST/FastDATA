@@ -27,3 +27,6 @@ rustc-ice-*.txt
 *.db
 examples/
 pruebas/
+snapshots/
+migrations/
+demo.rs

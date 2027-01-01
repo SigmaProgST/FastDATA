@@ -1,16 +1,31 @@
 use crate::ast::{Column, Table};
 use serde::{Deserialize, Serialize};
 
+/// Represents a single schema migration operation between two table states.
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub enum SchemaOperation {
     Create(Table),
     Drop(String),
     AddColumn { table: String, column: Column },
     DropColumn { table: String, column_name: String },
+    /// Replaces a column matching `new.name` while preserving `old` for reference or rollback.
     AlterColumn { table: String, old: Column, new: Column },
 }
 
 impl SchemaOperation {
+    /// Applies this schema operation in place to the given list of tables.
+    /// - `schema`: Mutable slice-backed list of tables to mutate.
+    /// - Returns: `()` (modifies `schema` in place; no-op if target table or column is missing).
+    /// - Panics/Errors: None.
+    ///
+    /// ```ignore
+    /// # use crate::ast::{Column, Table};
+    /// # use crate::schema::SchemaOperation;
+    /// let mut schema: Vec<Table> = Vec::new();
+    /// let op = SchemaOperation::Drop("users".to_string());
+    /// op.apply(&mut schema);
+    /// assert!(schema.is_empty());
+    /// ```
     pub fn apply(self, schema: &mut Vec<Table>) {
         match self {
             Self::Create(t) => schema.push(t),
@@ -39,6 +54,20 @@ impl SchemaOperation {
     }
 }
 
+/// Computes the sequence of schema operations needed to transform `old` into `new`.
+/// - `old`: Baseline list of tables.
+/// - `new`: Target list of tables.
+/// - Returns: `Vec<SchemaOperation>` (operations ordered as creates/alters, then drops).
+/// - Panics/Errors: None.
+///
+/// ```ignore
+/// # use crate::ast::Table;
+/// # use crate::schema::diff;
+/// let old: Vec<Table> = Vec::new();
+/// let new: Vec<Table> = Vec::new();
+/// let ops = diff(&old, &new);
+/// assert!(ops.is_empty());
+/// ```
 pub fn diff(old: &[Table], new: &[Table]) -> Vec<SchemaOperation> {
     let mut ops = Vec::new();
 
@@ -59,14 +88,29 @@ pub fn diff(old: &[Table], new: &[Table]) -> Vec<SchemaOperation> {
     ops
 }
 
+/// Searches a slice of tables for the first table matching `name`.
+/// - `tables`: Slice of tables to search.
+/// - `name`: Exact table name to match.
+/// - Returns: `Option<&'a Table>` (`Some` if found, `None` otherwise).
+/// - Panics/Errors: None.
 fn find_table<'a>(tables: &'a [Table], name: &str) -> Option<&'a Table> {
     tables.iter().find(|t| t.name == name)
 }
 
+/// Searches a table's columns for the first column matching `name`.
+/// - `table`: Table whose columns are searched.
+/// - `name`: Exact column name to match.
+/// - Returns: `Option<&'a Column>` (`Some` if found, `None` otherwise).
+/// - Panics/Errors: None.
 fn find_column<'a>(table: &'a Table, name: &str) -> Option<&'a Column> {
     table.columns.iter().find(|c| c.name == name)
 }
 
+/// Computes column-level operations needed to transform `old` into `new`.
+/// - `old`: Baseline table definition.
+/// - `new`: Target table definition.
+/// - Returns: `Vec<SchemaOperation>` (add/alter operations followed by drop operations).
+/// - Panics/Errors: None.
 fn diff_columns(old: &Table, new: &Table) -> Vec<SchemaOperation> {
     let mut ops = Vec::new();
     let table_name = new.name.clone();
