@@ -1,0 +1,11 @@
+[package]
+name = "fastdata"
+version = "0.1.1"
+edition = "2024"
+
+[dependencies]
+fastdata_macros = { version = "0.1.0", path = "../fastdata_macros" }
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+rusqlite = { version = "=0.31.0", features = ["bundled"] }
+

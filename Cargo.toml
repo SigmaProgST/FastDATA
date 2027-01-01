@@ -1,6 +1,5 @@
 [workspace]
-members = ["orm_core", "orm_macros"]
-default-members = [".", "orm_core", "orm_macros"]
+members = ["fastdata", "fastdata_macros"]
 resolver = "3"
 
 [package]
@@ -14,4 +13,4 @@ name = "demo"
 path = "demo.rs"
 
 [dependencies]
-orm_core = { version = "0.1.0", path = "orm_core" }
+fastdata = { path = "fastdata" }
