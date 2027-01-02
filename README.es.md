@@ -20,6 +20,8 @@ FastDATA es un ORM ligero para Rust sobre SQLite. Define tus tablas mediante `st
 - [Estructura recomendada](#estructura-recomendada-del-proyecto)
 - [Limitaciones y advertencias](#limitaciones-y-advertencias)
 
+<img width="2000" height="2000" alt="fastdata_logo" src="https://github.com/user-attachments/assets/57dc4d52-e323-4948-a6fd-eaea42b6c0fb" />
+
 ## Requisitos
 
 - Rust **1.85 o posterior** (el workspace usa Rust edition 2024).
