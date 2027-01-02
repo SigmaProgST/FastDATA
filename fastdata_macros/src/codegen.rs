@@ -1,7 +1,10 @@
+use crate::{
+    column::{ColumnSpec, Kind},
+    typed,
+};
 use proc_macro2::TokenStream;
 use quote::{format_ident, quote};
 use syn::Ident;
-use crate::{column::{ColumnSpec, Kind}, typed};
 
 /// Generates the `::fastdata::Model` trait implementation token stream for a struct.
 /// - `ident`: Identifier of the struct implementing `Model`.
@@ -37,11 +40,11 @@ pub fn impl_model(ident: &Ident, table: &str, columns: &[ColumnSpec]) -> TokenSt
             /// Inserts an instance and returns it as stored, with its generated key.
             pub fn create(item: Self) -> ::fastdata::Result<Self> {
                 let values = <Self as ::fastdata::Model>::to_values(&item);
-                ::fastdata::Database::connect()?.insert_returning::<Self>(values)
+                ::fastdata::__insert_returning::<Self>(values)
             }
             /// Inserts column/value pairs and returns the stored row.
             pub fn insert<'a>(values: impl ::fastdata::IntoValues<'a>) -> ::fastdata::Result<Self> {
-                ::fastdata::Database::connect()?.insert_returning::<Self>(values)
+                ::fastdata::__insert_returning::<Self>(values)
             }
             pub fn order_by_asc(column: &str) -> ::fastdata::Query<Self> { ::fastdata::Query::<Self>::new(::fastdata::Q::All).order_by_asc(column) }
             pub fn order_by_desc(column: &str) -> ::fastdata::Query<Self> { ::fastdata::Query::<Self>::new(::fastdata::Q::All).order_by_desc(column) }
@@ -60,7 +63,14 @@ pub fn impl_model(ident: &Ident, table: &str, columns: &[ColumnSpec]) -> TokenSt
 /// - Returns: `TokenStream` (struct literal expression for `::fastdata::Column`).
 /// - Panics/Errors: None.
 fn column_tokens(c: &ColumnSpec) -> TokenStream {
-    let ColumnSpec { name, is_pk, is_nullable, is_unique, autoincrement, .. } = c;
+    let ColumnSpec {
+        name,
+        is_pk,
+        is_nullable,
+        is_unique,
+        autoincrement,
+        ..
+    } = c;
     let kind = match c.kind {
         Kind::Int => quote!(Int),
         Kind::Text => quote!(Text),

@@ -5,7 +5,7 @@ mod table;
 mod typed;
 
 use proc_macro::TokenStream;
-use syn::{parse_macro_input, DeriveInput};
+use syn::{DeriveInput, parse_macro_input};
 
 /// Derives the `::fastdata::Model` implementation for a struct using its table and column attributes.
 /// - `input`: Raw token stream of the annotated struct definition.
@@ -24,7 +24,9 @@ use syn::{parse_macro_input, DeriveInput};
 #[proc_macro_derive(Model, attributes(table_name, pk, unique, autoincrement))]
 pub fn derive_model(input: TokenStream) -> TokenStream {
     let input = parse_macro_input!(input as DeriveInput);
-    expand(&input).unwrap_or_else(|e| e.to_compile_error()).into()
+    expand(&input)
+        .unwrap_or_else(|e| e.to_compile_error())
+        .into()
 }
 
 /// Validates a parsed `DeriveInput` and generates the `Model` implementation token stream.

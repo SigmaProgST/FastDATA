@@ -15,7 +15,11 @@ pub(crate) fn save<M: Model>(tx: &Tx, item: &M) -> Result<i64> {
         return tx.insert::<M>(values.as_slice());
     };
     let existing = tx.update::<M>(values.as_slice(), Filter::eq(name, value.clone()))? > 0;
-    let rowid = if existing { 0 } else { tx.insert::<M>(values.as_slice())? };
+    let rowid = if existing {
+        0
+    } else {
+        tx.insert::<M>(values.as_slice())?
+    };
     match value {
         Value::Int(id) if pk.is_some_and(|c| c.col_type == ColumnType::Int) => Ok(*id),
         _ => Ok(rowid),

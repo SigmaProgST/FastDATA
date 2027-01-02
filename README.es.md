@@ -1,5 +1,5 @@
 # FastDATA
-### VERSION 0.1.2
+### VERSION 0.1.3
 [English](README.md) | **Español**
 
 FastDATA es un ORM ligero para Rust sobre SQLite. Define tus tablas mediante `struct` y `#[derive(Model)]`; después puedes insertar, consultar, actualizar y eliminar registros con una API tipada y filtros componibles, sin escribir SQL para las operaciones habituales.
@@ -14,6 +14,7 @@ FastDATA es un ORM ligero para Rust sobre SQLite. Define tus tablas mediante `st
 - [Consultas y operadores](#consultas-y-operadores)
 - [CRUD](#crud)
 - [Migraciones](#migraciones)
+- [Integridad y seguridad](#integridad-y-seguridad)
 - [CLI: comandos](#cli-comandos)
 - [API de bajo nivel y transacciones](#api-de-bajo-nivel-y-transacciones)
 - [Estructura recomendada](#estructura-recomendada-del-proyecto)
@@ -79,7 +80,7 @@ Agrega la dependencia `fastdata` a `Cargo.toml` como se indicó arriba.
 fastdata init
 ```
 
-Esto crea `fastdata.toml` en el directorio de trabajo actual. **Sobrescribe el archivo si ya existe**; guarda una copia antes de volver a ejecutar `init` en un proyecto configurado.
+Esto crea `fastdata.toml` en el directorio de trabajo actual. Si el archivo ya existe, `init` falla sin tocarlo.
 
 ### 3. Define modelos
 
@@ -158,7 +159,7 @@ Ejecuta la aplicación con `cargo run` desde la raíz de `tienda`.
 
 ## Configuración: `fastdata.toml`
 
-El archivo se busca en el directorio de trabajo desde el que se ejecuta FastDATA. La plantilla creada por `fastdata init` es:
+El archivo se busca en el directorio de trabajo y en sus carpetas superiores. La plantilla creada por `fastdata init` es:
 
 ```toml
 [database]
@@ -168,13 +169,16 @@ driver = "sqlite"
 [project]
 language = "es"
 
+[migrations]
+path = "."
+
 [models]
 paths = ["src"]
 ```
 
 | Clave | Obligatoria | Descripción |
 |---|---:|---|
-| `[database].path_database` | No | Ruta de SQLite. Por defecto `./database/app.db`; relativa al directorio de trabajo. |
+| `[database].path_database` | No | Ruta de SQLite. Por defecto `./database/app.db`; relativa a la raíz del proyecto. |
 | `[database].driver` | No | Debe ser `sqlite`. Es el único driver soportado. |
 | `[project].language` | No | Metadato reservado; actualmente no cambia el comportamiento. |
 | `[models].paths` | No | Lista de archivos `.rs` y/o carpetas que el CLI inspecciona. Por defecto `src`. |
@@ -198,6 +202,19 @@ fastdata config
 ```
 
 El archivo de configuración debe estar presente para `config`, `models` y las operaciones de migración, así como para las operaciones de base de datos de la API. Ejecuta `fastdata init` primero.
+
+### Rutas del proyecto
+
+La **raíz del proyecto** es la carpeta que contiene `fastdata.toml`. FastDATA lo busca en la carpeta actual y en las superiores, y resuelve contra esa raíz todas las rutas relativas (base de datos, migraciones y modelos). El CLI, la API y las macros usan las mismas carpetas desde cualquier subdirectorio. No se guardan rutas absolutas, así que puedes mover o renombrar el proyecto.
+
+| Clave | Por defecto | Descripción |
+|---|---|---|
+| `[migrations].path` | `.` | Carpeta que contiene `migrations/` y `snapshots/`. |
+| `[project].root` | `.` | Raíz, relativa a la carpeta del archivo. Útil si `FASTDATA_CONFIG` apunta a una subcarpeta (`root = ".."`). |
+
+Si ejecutas un binario desde fuera del proyecto, define `FASTDATA_CONFIG`.
+
+Al añadir un campo obligatorio a una tabla con filas, estas reciben `0`, `0.0`, `''` o un blob vacío. Los `insert` posteriores deben seguir enviando el campo. Si el campo es `#[unique]` y hay más de una fila, la migración falla y no cambia nada.
 
 ## Modelos y tipos de datos
 
@@ -436,12 +453,28 @@ Si no hay cambios, `migrate make` informa que el esquema está actualizado y no 
 | Cambio del modelo | Consideración |
 |---|---|
 | Añadir una columna nullable (`Option<T>`) | Normalmente puede agregarse a una tabla existente. Revisa siempre el SQL generado. |
-| Añadir una columna obligatoria a una tabla que ya contiene filas | SQLite puede rechazar la migración si no hay un valor por defecto compatible. Considera añadirla como `Option<T>` y rellenar los datos en un paso posterior. |
+| Añadir una columna obligatoria a una tabla que ya contiene filas | Las filas existentes se rellenan con el valor vacío del tipo (ver Rutas del proyecto). |
 | Eliminar una columna | La migración elimina esa columna y sus datos. |
 | Eliminar un modelo del conjunto detectado | Puede generar `DROP TABLE`; los datos de esa tabla se pierden. |
 | Cambiar nombre de campo/tabla | No asumas que se detectará como renombrado; inspecciona el SQL. Un cambio de nombre interpretado como eliminación/creación puede perder datos. |
 
 Haz una copia de `database/app.db` (o de la ruta configurada) antes de aplicar cambios destructivos. El CLI muestra advertencias para operaciones `Drop` y `DropColumn` detectadas en la migración recién creada.
+
+## Integridad y seguridad
+
+Cada migración nueva se guarda con un snapshot **sellado**: contiene el SHA-256 de su archivo `.sql`, el del snapshot anterior y un sello sobre su propio contenido.
+
+| Situación | Resultado |
+|---|---|
+| Se edita un `.sql` o un snapshot sellado | `verify`, `make` y `up` fallan. |
+| Falta un eslabón o hay huecos en la numeración | `verify`, `make` y `up` fallan. |
+| Cambia un archivo que ya se aplicó a una base | `up` falla; `_migrations` guarda su checksum. |
+| Dos procesos generan a la vez | El segundo falla por `snapshots/.lock`. |
+| Git convierte los saltos de línea a CRLF | No se considera alteración. |
+
+Los archivos nunca se sobrescriben y se publican de forma atómica. Los proyectos creados con versiones anteriores siguen funcionando: sus snapshots sin sello se aceptan solo **antes** del primero sellado, y no se pueden verificar hasta que exista uno.
+
+El sello detecta cambios accidentales o no revisados, **no es una firma digital**: quien pueda reescribir toda la cadena puede volver a sellarla. Mantén `migrations/` y `snapshots/` en Git.
 
 ## CLI: comandos
 
@@ -450,11 +483,12 @@ Todos los comandos se ejecutan en el directorio del proyecto que contiene `fastd
 | Comando | Función | Requiere configuración |
 |---|---|---:|
 | `fastdata help` | Muestra la ayuda breve. | No |
-| `fastdata init` | Crea/reemplaza `fastdata.toml` con valores predeterminados. | No |
+| `fastdata init` | Crea `fastdata.toml` con valores predeterminados; nunca sobrescribe. | No |
 | `fastdata config` | Carga y muestra driver, ruta de base, idioma y rutas de modelos. | Sí |
 | `fastdata models` | Detecta modelos y muestra tabla y columnas. | Sí |
 | `fastdata migrate make` | Detecta modelos y genera SQL/snapshot si el esquema cambió. | Sí |
-| `fastdata migrate up` | Aplica migraciones pendientes. | Sí |
+| `fastdata migrate up` | Verifica el historial y aplica las migraciones pendientes. | Sí |
+| `fastdata migrate verify` | Comprueba sellos, cadena y archivos SQL sin abrir la base. | Sí |
 | `fastdata migrate` | Alias de `fastdata migrate up`. | Sí |
 
 Ejemplos de uso en un proyecto:
@@ -467,6 +501,8 @@ fastdata models
 fastdata migrate make
 fastdata migrate up
 ```
+
+En una terminal interactiva el CLI resalta el SQL generado y muestra un indicador de progreso. La salida redirigida es texto plano; `NO_COLOR=1` desactiva los colores. En la consola clásica de Windows (sin Windows Terminal) se muestra sin color.
 
 Los errores se imprimen en stderr y el proceso termina con código distinto de cero. Actualmente los mensajes del CLI están principalmente en español.
 
@@ -502,7 +538,7 @@ db.transaction(|tx| {
 })?;
 ```
 
-Si el closure devuelve `Err`, la transacción se revierte. Nota: los métodos estáticos generados (`User::insert`, `User::update` vía consulta, etc.) abren su propia conexión y no se ejecutan dentro de la transacción `tx`; usa los métodos de `tx`/`Database` para mantener las operaciones en la misma transacción.
+Si el closure devuelve `Err`, la transacción se revierte. Nota: los métodos estáticos generados (`User::insert`, `User::update` vía consulta, etc.) usan su propia conexión y no se ejecutan dentro de la transacción `tx`; usa los métodos de `tx`/`Database` para mantener las operaciones en la misma transacción.
 
 ## Estructura recomendada del proyecto
 
@@ -529,10 +565,11 @@ Versiona `Cargo.toml`, `Cargo.lock`, `fastdata.toml`, `migrations/` y `snapshots
 
 ## Limitaciones y advertencias
 
+- La API estática reutiliza una conexión por hilo en modo WAL. Cada escritura queda confirmada en disco al instante; el volcado al archivo `.db` se hace en segundo plano cuando las escrituras hacen una pausa de 50 ms (como máximo cada segundo) y al salir normalmente. Para respaldar una base en uso, copia también el archivo `-wal` o usa `.backup` de SQLite.
 - Solo SQLite; no hay relaciones ORM, claves foráneas automáticas ni índices personalizados expuestos por los atributos del modelo.
 - No hay paginación `offset` ni método de conteo dedicado en la API fluida.
 - `update` y `delete` masivos no aceptan orden ni límite.
-- Las consultas estáticas del modelo abren una conexión por operación; no participan automáticamente en una transacción `Database` existente.
+- Las consultas estáticas del modelo usan su propia conexión; no participan automáticamente en una transacción `Database` existente.
 - El descubrimiento del CLI analiza código fuente Rust, no el resultado de la compilación. No detecta modelos generados por otras macros y no trata los bloques `#[cfg(test)]` como modelos de aplicación.
 - Revisa siempre las migraciones generadas, especialmente si eliminan o cambian columnas/tablas.
 

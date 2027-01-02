@@ -17,7 +17,9 @@ pub fn table_name(input: &DeriveInput) -> syn::Result<String> {
     for attr in &input.attrs {
         if attr.path().is_ident("table_name") {
             return match &attr.meta.require_name_value()?.value {
-                Expr::Lit(ExprLit { lit: Lit::Str(s), .. }) => Ok(s.value()),
+                Expr::Lit(ExprLit {
+                    lit: Lit::Str(s), ..
+                }) => Ok(s.value()),
                 other => Err(syn::Error::new_spanned(other, "se esperaba un texto")),
             };
         }

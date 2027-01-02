@@ -1,16 +1,23 @@
 //! INSERT, UPDATE, and DELETE statement builders. They only construct SQL statements without executing them.
-use super::{column, quote, Filter, Statement};
+use super::{Filter, Statement, column, quote};
 use crate::{Result, Table, Value};
 
-/// Builds an `INSERT INTO ... SELECT ...` statement to copy rows for the specified columns between tables.
-/// - `from`: Source table name.
-/// - `to`: Destination table name.
-/// - `columns`: Column names to copy from `from` to `to`.
-/// - Returns: `String` (SQL statement ending with a semicolon, with identifiers quoted).
+/// Builds an `INSERT INTO ... SELECT ...` statement that copies rows between tables.
+/// - `from`, `to`: Source and destination table names.
+/// - `columns`: `(destination_column, source_expression)` pairs. Expressions must be
+///   built by FastDATA itself (quoted identifiers or constants), never from user input.
+/// - Returns: `String` (SQL statement ending with a semicolon).
 /// - Panics/Errors: None.
-pub(crate) fn copy_rows(from: &str, to: &str, columns: &[&str]) -> String {
-    let cols = columns.iter().map(|c| quote(c)).collect::<Vec<_>>().join(", ");
-    format!("INSERT INTO {} ({cols}) SELECT {cols} FROM {};", quote(to), quote(from))
+pub(crate) fn copy_rows(from: &str, to: &str, columns: &[(&str, String)]) -> String {
+    let names: Vec<String> = columns.iter().map(|(name, _)| quote(name)).collect();
+    let values: Vec<&str> = columns.iter().map(|(_, value)| value.as_str()).collect();
+    format!(
+        "INSERT INTO {} ({}) SELECT {} FROM {};",
+        quote(to),
+        names.join(", "),
+        values.join(", "),
+        quote(from)
+    )
 }
 
 /// Builds a parameterized `INSERT INTO` statement for `table` using the provided column-value pairs.
@@ -29,10 +36,17 @@ pub fn insert(table: &Table, values: &[(&str, Value)]) -> Result<Statement> {
     if values.is_empty() {
         return Err("insert sin valores".into());
     }
-    let cols = values.iter().map(|(c, _)| column(table, c)).collect::<Result<Vec<_>>>()?;
+    let cols = values
+        .iter()
+        .map(|(c, _)| column(table, c))
+        .collect::<Result<Vec<_>>>()?;
     let marks = vec!["?"; values.len()].join(", ");
     Ok(Statement {
-        sql: format!("INSERT INTO {} ({}) VALUES ({marks})", quote(&table.name), cols.join(", ")),
+        sql: format!(
+            "INSERT INTO {} ({}) VALUES ({marks})",
+            quote(&table.name),
+            cols.join(", ")
+        ),
         params: values.iter().map(|(_, v)| v.clone()).collect(),
     })
 }
@@ -60,11 +74,13 @@ pub fn update(table: &Table, values: &[(&str, Value)], filter: &Filter) -> Resul
         sets.push(format!("{} = ?", column(table, name)?));
         params.push(value.clone());
     }
-    let condition = filter.render(table, &mut params)?;
-    Ok(Statement {
-        sql: format!("UPDATE {} SET {} WHERE {condition}", quote(&table.name), sets.join(", ")),
-        params,
-    })
+    let mut sql = format!(
+        "UPDATE {} SET {} WHERE ",
+        quote(&table.name),
+        sets.join(", ")
+    );
+    filter.render(table, &mut sql, &mut params)?;
+    Ok(Statement { sql, params })
 }
 
 /// Builds a parameterized `DELETE FROM` statement for `table` removing rows matching `filter`.
@@ -81,6 +97,7 @@ pub fn update(table: &Table, values: &[(&str, Value)], filter: &Filter) -> Resul
 /// ```
 pub fn delete(table: &Table, filter: &Filter) -> Result<Statement> {
     let mut params = Vec::new();
-    let condition = filter.render(table, &mut params)?;
-    Ok(Statement { sql: format!("DELETE FROM {} WHERE {condition}", quote(&table.name)), params })
+    let mut sql = format!("DELETE FROM {} WHERE ", quote(&table.name));
+    filter.render(table, &mut sql, &mut params)?;
+    Ok(Statement { sql, params })
 }

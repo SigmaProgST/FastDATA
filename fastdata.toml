@@ -1,0 +1,14 @@
+[database]
+path_database = "./database/app.db"
+driver = "sqlite"
+
+[project]
+language = "es"
+
+[migrations]
+# La misma carpeta desde la raíz del workspace y desde fastdata/.
+path = "./"
+
+[models]
+# Carpetas o archivos donde están tus modelos.
+paths = ["fastdata/examples/demo.rs"]

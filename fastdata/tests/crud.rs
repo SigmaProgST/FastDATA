@@ -1,3 +1,5 @@
+mod common;
+
 use fastdata::{Database, Filter, Model, Value};
 
 #[derive(Model)]
@@ -15,13 +17,7 @@ struct Item {
 }
 
 fn base(nombre: &str) -> Database {
-    let dir = std::env::temp_dir().join(format!("fd_{nombre}_{}", std::process::id()));
-    let _ = std::fs::remove_dir_all(&dir);
-    fastdata::make_migrations!(in &dir; Item).unwrap();
-    let mut db = Database::open_in_memory().unwrap();
-    db.migrate(&dir).unwrap();
-    std::fs::remove_dir_all(&dir).unwrap();
-    db
+    common::database(nombre, &[Item::schema()])
 }
 
 fn item(nombre: &str) -> [(&str, Value); 2] {
@@ -31,16 +27,30 @@ fn item(nombre: &str) -> [(&str, Value); 2] {
 #[test]
 fn crud_con_todos_los_tipos() {
     let mut db = base("crud");
-    let id = db.insert::<Item>(&[
-        ("nombre", "a'; DROP TABLE item; --".into()),
-        ("activo", true.into()),
-        ("precio", 2.5.into()),
-        ("foto", vec![1u8, 2].into()),
-        ("extra", "libre".into()),
-    ]).unwrap();
-    assert_eq!(db.select::<Item>(Filter::eq("id", id)).unwrap()[0][4], Value::Blob(vec![1, 2]));
-    assert_eq!(db.update::<Item>(&[("precio", Value::Null)], Filter::eq("id", id)).unwrap(), 1);
-    assert_eq!(db.select::<Item>(Filter::eq("precio", Value::Null)).unwrap().len(), 1);
+    let id = db
+        .insert::<Item>(fastdata::set! {
+            "nombre" => "a'; DROP TABLE item; --",
+            "activo" => true,
+            "precio" => 2.5,
+            "foto" => vec![1u8, 2],
+            "extra" => "libre",
+        })
+        .unwrap();
+    assert_eq!(
+        db.select::<Item>(Filter::eq("id", id)).unwrap()[0][4],
+        Value::Blob(vec![1, 2])
+    );
+    assert_eq!(
+        db.update::<Item>(&[("precio", Value::Null)], Filter::eq("id", id))
+            .unwrap(),
+        1
+    );
+    assert_eq!(
+        db.select::<Item>(Filter::eq("precio", Value::Null))
+            .unwrap()
+            .len(),
+        1
+    );
     assert_eq!(db.delete::<Item>(Filter::eq("id", id)).unwrap(), 1);
 }
 

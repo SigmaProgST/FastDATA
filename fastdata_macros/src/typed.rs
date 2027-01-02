@@ -1,7 +1,7 @@
 //! Generates the typed conversion methods of `Model`.
+use crate::column::ColumnSpec;
 use proc_macro2::TokenStream;
 use quote::quote;
-use crate::column::ColumnSpec;
 
 /// Builds `to_values` and `from_row` for the parsed columns.
 /// - `columns`: Column specifications in field order.
@@ -38,5 +38,9 @@ fn push_value(c: &ColumnSpec) -> TokenStream {
     let push = quote! {
         values.push((#name, ::fastdata::Value::from(::std::clone::Clone::clone(&self.#ident))));
     };
-    if c.autoincrement { quote!(if self.#ident != 0 { #push }) } else { push }
+    if c.autoincrement {
+        quote!(if self.#ident != 0 { #push })
+    } else {
+        push
+    }
 }

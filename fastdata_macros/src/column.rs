@@ -1,9 +1,18 @@
 use proc_macro2::Span;
-use syn::{spanned::Spanned, Data, DeriveInput, Field, Fields, GenericArgument, PathArguments, Type};
+use syn::{
+    Data, DeriveInput, Field, Fields, GenericArgument, PathArguments, Type, spanned::Spanned,
+};
 
 /// Supported column data kinds mapped from Rust field types.
 #[derive(Clone, Copy, PartialEq)]
-pub enum Kind { Int, Text, Bool, Float, Blob, Any }
+pub enum Kind {
+    Int,
+    Text,
+    Bool,
+    Float,
+    Blob,
+    Any,
+}
 
 /// Parsed schema specification for a single struct field mapped to a database column.
 pub struct ColumnSpec {
@@ -31,9 +40,18 @@ pub struct ColumnSpec {
 /// assert_eq!(map_columns(&input).unwrap().len(), 1);
 /// ```
 pub fn map_columns(input: &DeriveInput) -> syn::Result<Vec<ColumnSpec>> {
-    let error = || syn::Error::new_spanned(&input.ident, "Model requiere un struct con campos con nombre");
-    let Data::Struct(data) = &input.data else { return Err(error()) };
-    let Fields::Named(fields) = &data.fields else { return Err(error()) };
+    let error = || {
+        syn::Error::new_spanned(
+            &input.ident,
+            "Model requiere un struct con campos con nombre",
+        )
+    };
+    let Data::Struct(data) = &input.data else {
+        return Err(error());
+    };
+    let Fields::Named(fields) = &data.fields else {
+        return Err(error());
+    };
     fields.named.iter().map(map_column).collect()
 }
 
@@ -69,17 +87,19 @@ fn map_type(ty: &Type) -> syn::Result<Kind> {
     if quote::quote!(#ty).to_string() == "Vec < u8 >" {
         return Ok(Kind::Blob);
     }
-    if let Type::Path(p) = ty {
-        if let Some(ident) = p.path.get_ident() {
-            match ident.to_string().as_str() {
-                "i8" | "i16" | "i32" | "i64" | "u8" | "u16" | "u32" | "u64" | "usize" => return Ok(Kind::Int),
-                "String" => return Ok(Kind::Text),
-                "bool" => return Ok(Kind::Bool),
-                "f32" | "f64" => return Ok(Kind::Float),
-                "Value" => return Ok(Kind::Any),
-                _ => {}
-            }
+    let ident = match ty {
+        Type::Path(p) => p.path.get_ident().map(ToString::to_string),
+        _ => None,
+    };
+    match ident.as_deref() {
+        Some("i8" | "i16" | "i32" | "i64" | "u8" | "u16" | "u32" | "u64" | "usize") => {
+            return Ok(Kind::Int);
         }
+        Some("String") => return Ok(Kind::Text),
+        Some("bool") => return Ok(Kind::Bool),
+        Some("f32" | "f64") => return Ok(Kind::Float),
+        Some("Value") => return Ok(Kind::Any),
+        _ => {}
     }
     Err(syn::Error::new_spanned(ty, "tipo no soportado"))
 }
@@ -91,8 +111,12 @@ fn map_type(ty: &Type) -> syn::Result<Kind> {
 fn option_inner(ty: &Type) -> Option<&Type> {
     let Type::Path(p) = ty else { return None };
     let seg = p.path.segments.last()?;
-    if seg.ident != "Option" { return None; }
-    let PathArguments::AngleBracketed(args) = &seg.arguments else { return None };
+    if seg.ident != "Option" {
+        return None;
+    }
+    let PathArguments::AngleBracketed(args) = &seg.arguments else {
+        return None;
+    };
     match args.args.first()? {
         GenericArgument::Type(t) => Some(t),
         _ => None,

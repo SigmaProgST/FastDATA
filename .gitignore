@@ -25,11 +25,10 @@ rustc-ice-*.txt
 
 *.env
 *.db
-examples/
 pruebas/
 snapshots/
 migrations/
-demo.rs
 .vscode/
 database/
-fastdata.toml
+.venv/
+__pycache__/

@@ -1,6 +1,6 @@
 //! Where a query runs: a database or an open transaction.
 use super::Objects;
-use crate::{sqlite::Statement, Database, Model, Result, Row, Tx};
+use crate::{Database, Model, Result, Row, Tx, sqlite::Statement};
 
 /// Execution target of a query.
 pub enum Source<'a> {
@@ -11,11 +11,15 @@ pub enum Source<'a> {
 }
 
 impl<'a> From<&'a mut Database> for Source<'a> {
-    fn from(db: &'a mut Database) -> Self { Self::Db(db) }
+    fn from(db: &'a mut Database) -> Self {
+        Self::Db(db)
+    }
 }
 
 impl<'a> From<&'a Tx<'a>> for Source<'a> {
-    fn from(tx: &'a Tx<'a>) -> Self { Self::Tx(tx) }
+    fn from(tx: &'a Tx<'a>) -> Self {
+        Self::Tx(tx)
+    }
 }
 
 impl Source<'_> {
@@ -38,6 +42,18 @@ impl Source<'_> {
         match self {
             Self::Db(db) => db.fetch(statement),
             Self::Tx(tx) => tx.fetch(statement),
+        }
+    }
+
+    /// Runs a read-only statement and converts each row with `decode`.
+    pub(crate) fn fetch_map<T>(
+        &self,
+        statement: Statement,
+        decode: impl FnMut(Row) -> Result<T>,
+    ) -> Result<Vec<T>> {
+        match self {
+            Self::Db(db) => db.fetch_map(statement, decode),
+            Self::Tx(tx) => tx.fetch_map(statement, decode),
         }
     }
 
@@ -88,7 +104,7 @@ impl Tx<'_> {
     /// # fn main() -> fastdata::Result<()> {
     /// # let mut db = Database::open_in_memory()?;
     /// db.transaction(|tx| {
-    ///     tx.model::<User>().create(&[("name", "Ana".into())])
+    ///     tx.model::<User>().create(("name", "Ana"))
     /// })?;
     /// # Ok(())
     /// # }

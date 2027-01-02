@@ -1,16 +1,18 @@
 //! SQLite dialect (3.37+, `STRICT` tables).
+pub mod db;
 pub mod ddl;
 pub mod dml;
 pub mod dql;
-pub mod db;
 pub mod filter;
+pub(crate) mod flush;
 pub mod migrate;
 mod plan;
+pub(crate) mod pool;
 pub mod query;
 mod value;
 
 pub use filter::Filter;
-pub use plan::plan;
+pub use plan::{backfill_value, plan};
 
 /// Wraps a SQLite identifier in double quotes with internal quotes escaped.
 /// - `ident`: Raw table or column identifier to quote.

@@ -1,7 +1,10 @@
 //! Filtered, chainable queries.
-use std::marker::PhantomData;
 use super::Source;
-use crate::{IntoValues, sqlite::{dml, dql}, Filter, Model, Result, Row};
+use crate::{
+    Filter, IntoValues, Model, Result, Row,
+    sqlite::{dml, dql},
+};
+use std::marker::PhantomData;
 
 /// A filtered query over model `M`; nothing runs until a terminal method.
 pub struct QuerySet<'a, M: Model> {
@@ -16,7 +19,11 @@ impl<'a, M: Model> QuerySet<'a, M> {
     /// - Returns: The query set.
     /// - Panics/Errors: None.
     pub(crate) fn new(source: Source<'a>, condition: Filter) -> Self {
-        Self { source, condition, model: PhantomData }
+        Self {
+            source,
+            condition,
+            model: PhantomData,
+        }
     }
 
     /// Narrows the query with `AND`.
@@ -94,7 +101,8 @@ impl<'a, M: Model> QuerySet<'a, M> {
     /// # }
     /// ```
     pub fn all(self) -> Result<Vec<Row>> {
-        self.source.fetch(dql::select(&M::schema(), &self.condition)?)
+        self.source
+            .fetch(dql::select(&M::schema(), &self.condition)?)
     }
 
     /// Returns the matching rows as `M`.
@@ -113,7 +121,8 @@ impl<'a, M: Model> QuerySet<'a, M> {
     /// # }
     /// ```
     pub fn all_typed(self) -> Result<Vec<M>> {
-        self.all()?.into_iter().map(M::from_row).collect()
+        let statement = dql::select(&M::schema(), &self.condition)?;
+        self.source.fetch_map(statement, M::from_row)
     }
 
     /// Returns the first match ordered by primary key.
@@ -132,7 +141,9 @@ impl<'a, M: Model> QuerySet<'a, M> {
     /// # }
     /// ```
     pub fn first(self) -> Result<Option<Row>> {
-        let statement = dql::select_first(&M::schema(), &self.condition)?;
+        let table = M::schema();
+        let order = dql::primary_key_order(&table);
+        let statement = dql::select_ordered(&table, &self.condition, &order, Some(1))?;
         Ok(self.source.fetch(statement)?.into_iter().next())
     }
 
@@ -166,7 +177,7 @@ impl<'a, M: Model> QuerySet<'a, M> {
     /// # struct User { #[pk] #[autoincrement] id: i64, name: String }
     /// # fn main() -> fastdata::Result<()> {
     /// # let mut db = Database::open_in_memory()?;
-    /// db.model::<User>().filter(Filter::eq("id", 1)).update(&[("name", "Eva".into())])?;
+    /// db.model::<User>().filter(Filter::eq("id", 1)).update(("name", "Eva"))?;
     /// # Ok(())
     /// # }
     /// ```

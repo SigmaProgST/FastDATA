@@ -1,5 +1,8 @@
 //! Accepted shapes for column/value input.
-use std::{collections::{BTreeMap, HashMap}, hash::BuildHasher};
+use std::{
+    collections::{BTreeMap, HashMap},
+    hash::BuildHasher,
+};
 
 use crate::Value;
 
@@ -50,84 +53,41 @@ tuples!(A 0, B 1, C 2, D 3, E 4, F 5, G 6, H 7, I 8, J 9);
 tuples!(A 0, B 1, C 2, D 3, E 4, F 5, G 6, H 7, I 8, J 9, K 10);
 tuples!(A 0, B 1, C 2, D 3, E 4, F 5, G 6, H 7, I 8, J 9, K 10, L 11);
 
-impl<'a, V: Into<Value>, const N: usize> IntoValues<'a> for [(&'a str, V); N] {
-    fn into_values(self) -> Vec<(&'a str, Value)> {
-        self.into_iter().map(|(column, value)| (column, value.into())).collect()
-    }
+/// Collections consumed by value: each entry is moved into the result.
+macro_rules! owned {
+    ($([$($generics:tt)*] $collection:ty),* $(,)?) => {$(
+        impl<'a, V: Into<Value>, $($generics)*> IntoValues<'a> for $collection {
+            fn into_values(self) -> Vec<(&'a str, Value)> {
+                self.into_iter().map(|(column, value)| (column, value.into())).collect()
+            }
+        }
+    )*};
 }
 
-impl<'a, V: Into<Value>> IntoValues<'a> for Vec<(&'a str, V)> {
-    fn into_values(self) -> Vec<(&'a str, Value)> {
-        self.into_iter().map(|(column, value)| (column, value.into())).collect()
-    }
+/// Borrowed collections, with `&str` or `String` keys: values are cloned.
+macro_rules! borrowed {
+    ($([$($generics:tt)*] $collection:ty),* $(,)?) => {$(
+        impl<'a, V: Clone + Into<Value>, $($generics)*> IntoValues<'a> for &'a $collection {
+            fn into_values(self) -> Vec<(&'a str, Value)> {
+                self.iter().map(|(column, value)| (&**column, value.clone().into())).collect()
+            }
+        }
+    )*};
 }
 
-impl<'a, 's, V: Clone + Into<Value>> IntoValues<'a> for &'s [(&'a str, V)] {
-    fn into_values(self) -> Vec<(&'a str, Value)> {
-        self.iter()
-            .map(|(column, value)| (*column, value.clone().into()))
-            .collect()
-    }
-}
+owned!(
+    [const N: usize] [(&'a str, V); N],
+    [] Vec<(&'a str, V)>,
+    [S: BuildHasher] HashMap<&'a str, V, S>,
+    [] BTreeMap<&'a str, V>,
+);
 
-impl<'a, 's, V: Clone + Into<Value>, const N: usize> IntoValues<'a> for &'s [(&'a str, V); N] {
-    fn into_values(self) -> Vec<(&'a str, Value)> {
-        self.iter()
-            .map(|(column, value)| (*column, value.clone().into()))
-            .collect()
-    }
-}
-
-impl<'a, 's, V: Clone + Into<Value>> IntoValues<'a> for &'s Vec<(&'a str, V)> {
-    fn into_values(self) -> Vec<(&'a str, Value)> {
-        self.iter()
-            .map(|(column, value)| (*column, value.clone().into()))
-            .collect()
-    }
-}
-
-impl<'a, V: Into<Value>, S: BuildHasher> IntoValues<'a> for HashMap<&'a str, V, S> {
-    fn into_values(self) -> Vec<(&'a str, Value)> {
-        self.into_iter().map(|(column, value)| (column, value.into())).collect()
-    }
-}
-
-impl<'a, 's, V: Clone + Into<Value>, S: BuildHasher> IntoValues<'a> for &'s HashMap<&'a str, V, S> {
-    fn into_values(self) -> Vec<(&'a str, Value)> {
-        self.iter()
-            .map(|(column, value)| (*column, value.clone().into()))
-            .collect()
-    }
-}
-
-impl<'a, V: Into<Value>> IntoValues<'a> for BTreeMap<&'a str, V> {
-    fn into_values(self) -> Vec<(&'a str, Value)> {
-        self.into_iter().map(|(column, value)| (column, value.into())).collect()
-    }
-}
-
-impl<'a, 's, V: Clone + Into<Value>> IntoValues<'a> for &'s BTreeMap<&'a str, V> {
-    fn into_values(self) -> Vec<(&'a str, Value)> {
-        self.iter()
-            .map(|(column, value)| (*column, value.clone().into()))
-            .collect()
-    }
-}
-
-// Borrowed maps with owned String keys can also be used directly without
-// cloning or leaking their keys; only their values need to be cloned.
-impl<'a, V: Clone + Into<Value>, S: BuildHasher> IntoValues<'a> for &'a HashMap<String, V, S> {
-    fn into_values(self) -> Vec<(&'a str, Value)> {
-        self.iter()
-            .map(|(column, value)| (column.as_str(), value.clone().into()))
-            .collect()
-    }
-}
-
-impl<'a, V: Clone + Into<Value>> IntoValues<'a> for &'a BTreeMap<String, V> {
-    fn into_values(self) -> Vec<(&'a str, Value)> {
-        self.iter()
-            .map(|(column, value)| (column.as_str(), value.clone().into()))
-            .collect()
-    }
-}
+borrowed!(
+    [] [(&'a str, V)],
+    [const N: usize] [(&'a str, V); N],
+    [] Vec<(&'a str, V)>,
+    [S: BuildHasher] HashMap<&'a str, V, S>,
+    [] BTreeMap<&'a str, V>,
+    [S: BuildHasher] HashMap<String, V, S>,
+    [] BTreeMap<String, V>,
+);

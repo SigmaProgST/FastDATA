@@ -22,10 +22,20 @@ fn sql_type(t: &ColumnType) -> &'static str {
 fn column_def(c: &Column) -> String {
     let name = quote(&c.name);
     let mut s = format!("{name} {}", sql_type(&c.col_type));
-    if !c.is_nullable { s += " NOT NULL"; }
-    if c.is_pk { s += " PRIMARY KEY"; } else if c.is_unique { s += " UNIQUE"; }
-    if c.autoincrement { s += " AUTOINCREMENT"; }
-    if c.col_type == ColumnType::Bool { s += &format!(" CHECK ({name} IN (0, 1))"); }
+    if !c.is_nullable {
+        s += " NOT NULL";
+    }
+    if c.is_pk {
+        s += " PRIMARY KEY";
+    } else if c.is_unique {
+        s += " UNIQUE";
+    }
+    if c.autoincrement {
+        s += " AUTOINCREMENT";
+    }
+    if c.col_type == ColumnType::Bool {
+        s += &format!(" CHECK ({name} IN (0, 1))");
+    }
     s
 }
 
@@ -36,7 +46,11 @@ fn column_def(c: &Column) -> String {
 /// - Panics/Errors: None.
 pub fn create(t: &Table, name: &str) -> String {
     let cols: Vec<_> = t.columns.iter().map(column_def).collect();
-    format!("CREATE TABLE {} (\n    {}\n) STRICT;", quote(name), cols.join(",\n    "))
+    format!(
+        "CREATE TABLE {} (\n    {}\n) STRICT;",
+        quote(name),
+        cols.join(",\n    ")
+    )
 }
 
 /// Generates an `ALTER TABLE ... ADD COLUMN` statement.

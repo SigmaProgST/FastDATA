@@ -1,7 +1,7 @@
 //! Table-level operations for one model.
+use super::{QuerySet, Source, save::save};
+use crate::{Filter, IntoValues, Model, Result, Row, sqlite::dql};
 use std::marker::PhantomData;
-use super::{save::save, QuerySet, Source};
-use crate::{IntoValues, Filter, Model, Result, Row};
 
 /// Handle to the table of model `M`.
 pub struct Objects<'a, M: Model> {
@@ -15,7 +15,10 @@ impl<'a, M: Model> Objects<'a, M> {
     /// - Returns: The handle.
     /// - Panics/Errors: None.
     pub(crate) fn new(source: Source<'a>) -> Self {
-        Self { source, model: PhantomData }
+        Self {
+            source,
+            model: PhantomData,
+        }
     }
 
     /// Inserts a row from column/value pairs.
@@ -29,7 +32,7 @@ impl<'a, M: Model> Objects<'a, M> {
     /// # struct User { #[pk] #[autoincrement] id: i64, name: String }
     /// # fn main() -> fastdata::Result<()> {
     /// # let mut db = Database::open_in_memory()?;
-    /// let id = db.model::<User>().create(&[("name", "Ana".into())])?;
+    /// let id = db.model::<User>().create(("name", "Ana"))?;
     /// assert!(id > 0);
     /// # Ok(())
     /// # }
@@ -75,7 +78,7 @@ impl<'a, M: Model> Objects<'a, M> {
     /// # }
     /// ```
     pub fn all(&self) -> Result<Vec<Row>> {
-        self.source.fetch(crate::sqlite::dql::select(&M::schema(), &Filter::All)?)
+        self.source.fetch(dql::select(&M::schema(), &Filter::All)?)
     }
 
     /// Returns every row as `M`.
@@ -94,7 +97,8 @@ impl<'a, M: Model> Objects<'a, M> {
     /// # }
     /// ```
     pub fn all_typed(&self) -> Result<Vec<M>> {
-        self.all()?.into_iter().map(M::from_row).collect()
+        let statement = dql::select(&M::schema(), &Filter::All)?;
+        self.source.fetch_map(statement, M::from_row)
     }
 
     /// Starts a filtered query without consuming the handle.

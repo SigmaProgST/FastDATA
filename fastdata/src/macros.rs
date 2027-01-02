@@ -13,20 +13,51 @@ macro_rules! set {
     };
 }
 
-/// Optional shorthand for building column/value pairs with keyword-like syntax.
-/// CRUD methods also accept tuples, arrays, vectors and maps directly, so this
-/// macro is not required for inserts or updates.
-/// - `$name = $value`: Column name and any value convertible into `Value`.
-/// - Returns: `&[(&str, Value)]`.
-/// - Panics/Errors: None.
+/// Generates migrations for model types through the `Database` engine.
+/// - `$model`: Model types; `in $dir;`: Optional folder. Without it, the folder set in `fastdata.toml`.
+/// - Returns: The same as `make_migrations`.
+/// - Panics/Errors: Returns `Err` as `make_migrations` does.
 ///
-/// ```
-/// let values = fastdata::fields!(name = "Ana", age = 30);
-/// assert_eq!(values.len(), 2);
+/// ```no_run
+/// use fastdata::prelude::*;
+/// # #[derive(Model)]
+/// # struct User { #[pk] id: i64 }
+/// # fn main() -> fastdata::Result<()> {
+/// make_migrations!(User)?;
+/// # Ok(())
+/// # }
 /// ```
 #[macro_export]
-macro_rules! fields {
-    ($($name:ident = $value:expr),+ $(,)?) => {
-        &[$((stringify!($name), $crate::Value::from($value))),+]
+macro_rules! make_migrations {
+    (in $dir:expr; $($model:ty),+ $(,)?) => {
+        $crate::Database::make_migrations(
+            &[$(<$model as $crate::Model>::schema()),+],
+            $dir,
+        )
+    };
+    ($($model:ty),+ $(,)?) => {
+        $crate::Database::make_project_migrations(&[$(<$model as $crate::Model>::schema()),+])
+    };
+}
+
+/// Applies migrations, using the folder set in `fastdata.toml` when none is given.
+/// - `$db`: A `Database`; `$dir`: Optional project folder.
+/// - Returns: The same as `Database::migrate`.
+/// - Panics/Errors: Returns `Err` as `Database::migrate` does.
+///
+/// ```no_run
+/// # fn main() -> fastdata::Result<()> {
+/// let mut db = fastdata::Database::open_in_memory()?;
+/// fastdata::migrate!(db)?;
+/// # Ok(())
+/// # }
+/// ```
+#[macro_export]
+macro_rules! migrate {
+    ($db:expr) => {
+        $db.migrate_project()
+    };
+    ($db:expr, $dir:expr) => {
+        $db.migrate($dir)
     };
 }

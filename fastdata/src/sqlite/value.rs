@@ -1,11 +1,17 @@
 //! Conversions between `Value` and SQLite.
-use rusqlite::types::{ToSql, ToSqlOutput, ValueRef};
 use crate::Value;
+use rusqlite::types::{ToSql, ToSqlOutput, ValueRef};
 
 impl ToSql for Value {
     fn to_sql(&self) -> rusqlite::Result<ToSqlOutput<'_>> {
         Ok(match self {
-            Self::UInt(v) => ToSqlOutput::Owned(rusqlite::types::Value::Integer(i64::try_from(*v).map_err(|_| rusqlite::Error::ToSqlConversionFailure(format!("unsigned integer {v} exceeds SQLite i64::MAX").into()))?)),
+            Self::UInt(v) => ToSqlOutput::Owned(rusqlite::types::Value::Integer(
+                i64::try_from(*v).map_err(|_| {
+                    rusqlite::Error::ToSqlConversionFailure(
+                        format!("unsigned integer {v} exceeds SQLite i64::MAX").into(),
+                    )
+                })?,
+            )),
             Self::Null => ToSqlOutput::Borrowed(ValueRef::Null),
             Self::Int(v) => ToSqlOutput::Borrowed(ValueRef::Integer(*v)),
             Self::Real(v) => ToSqlOutput::Borrowed(ValueRef::Real(*v)),

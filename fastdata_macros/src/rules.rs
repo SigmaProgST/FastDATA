@@ -23,7 +23,19 @@ pub fn validate(columns: &[ColumnSpec]) -> syn::Result<()> {
 fn validate_column(c: &ColumnSpec) -> syn::Result<()> {
     let fail = |msg| Err(syn::Error::new(c.span, msg));
     // A field with one of these names would clash with a generated method.
-    const RESERVED: [&str; 11] = ["all", "create", "insert", "delete", "query", "order_by_asc", "order_by_desc", "limit", "schema", "to_values", "from_row"];
+    const RESERVED: [&str; 11] = [
+        "all",
+        "create",
+        "insert",
+        "delete",
+        "query",
+        "order_by_asc",
+        "order_by_desc",
+        "limit",
+        "schema",
+        "to_values",
+        "from_row",
+    ];
     if RESERVED.contains(&c.name.as_str()) {
         return fail("nombre de campo reservado por FastDATA");
     }

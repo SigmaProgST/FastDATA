@@ -1,4 +1,6 @@
-use fastdata::{CascadeError, Database, Filter, Model, Query, Value};
+mod common;
+
+use fastdata::{Database, Filter, Model, Value};
 
 #[derive(Debug, PartialEq, Model)]
 struct User {
@@ -14,17 +16,18 @@ struct User {
 }
 
 fn base(tag: &str) -> Database {
-    let dir = std::env::temp_dir().join(format!("fd_qs_{tag}_{}", std::process::id()));
-    let _ = std::fs::remove_dir_all(&dir);
-    fastdata::make_migrations!(in &dir; User).unwrap();
-    let mut db = Database::open_in_memory().unwrap();
-    db.migrate(&dir).unwrap();
-    std::fs::remove_dir_all(&dir).unwrap();
-    db
+    common::database(tag, &[User::schema()])
 }
 
 fn user(name: &str) -> User {
-    User { id: 0, name: name.into(), score: None, active: true, photo: Some(vec![1]), extra: None }
+    User {
+        id: 0,
+        name: name.into(),
+        score: None,
+        active: true,
+        photo: Some(vec![1]),
+        extra: None,
+    }
 }
 
 #[test]
@@ -32,7 +35,11 @@ fn save_filter_and_typed_roundtrip() {
     let mut db = base("save");
     let mut users = db.model::<User>();
     let id = users.save(&user("ana")).unwrap();
-    let mut ana = users.filter(Filter::eq("id", id)).first_typed().unwrap().unwrap();
+    let mut ana = users
+        .filter(Filter::eq("id", id))
+        .first_typed()
+        .unwrap()
+        .unwrap();
     assert_eq!(ana, User { id, ..user("ana") });
     ana.score = Some(4.5);
     assert_eq!(users.save(&ana).unwrap(), id);
@@ -43,19 +50,12 @@ fn save_filter_and_typed_roundtrip() {
 }
 
 #[test]
-fn cascade_rolls_back_and_names_the_step() {
-    let mut db = base("cascade");
-    let insert = || Query::insert::<User>((("name", "a"), ("active", true)));
-    let error = db.cascade([insert(), insert()]).unwrap_err();
-    assert_eq!(error.downcast_ref::<CascadeError>().unwrap().step, 2);
+fn a_failed_batch_rolls_back_completely() {
+    let mut db = base("batch");
+    let result = db.transaction(|tx| {
+        tx.model::<User>().save(&user("a"))?;
+        tx.insert::<User>((("name", "a"), ("active", true))) // violates unique
+    });
+    assert!(result.is_err());
     assert!(db.model::<User>().all().unwrap().is_empty());
-
-    // dentro de una transacción: se deshace la cascada, no lo anterior
-    db.transaction(|tx| {
-        tx.model::<User>().save(&user("b"))?;
-        assert!(tx.cascade([insert(), insert()]).is_err());
-        Ok(())
-    })
-    .unwrap();
-    assert_eq!(db.model::<User>().all().unwrap().len(), 1);
 }
